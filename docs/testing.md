@@ -1,0 +1,58 @@
+# Testing Strategy
+
+## Pyramid
+
+```mermaid
+flowchart TB
+    E2E["End-to-end (manual)<br/>./entry.sh up + seed + simulate"]
+    INT["Integration tests<br/>API (FastAPI TestClient) with SQLite"]
+    UNIT["Unit tests<br/>OEE math, calendar, Pareto, MTBF/MTTR, findings"]
+    E2E --> INT --> UNIT
+```
+
+| Level | Files | What is covered |
+|---|---|---|
+| Unit | `test_oee_math.py`, `test_calendar.py`, `test_downtime_pareto.py`, `test_mtbf_mttr.py`, `test_findings.py`, `test_simulator.py` | Every OEE/Availability/Performance/Quality formula against hand-computed expected values; shift/break interval arithmetic including overnight shifts; Pareto totals and ordering; MTBF/MTTR with and without failures; threshold rule open/resolve lifecycle; a full simulated day stays within sane bounds |
+| Integration | `test_api.py` | Auth, CRUD, validation, conflict handling, the ingest -> OEE query round trip, downtime/reliability endpoints, threshold rule + findings endpoints, shift calendar endpoints |
+| End-to-end | `./entry.sh up && ./entry.sh seed && ./entry.sh simulate` | Full stack against PostgreSQL, demo data seeded through the real HTTP API |
+
+## Running
+
+```bash
+./entry.sh test                 # pytest with coverage, JUnit XML in reports/
+./entry.sh test -k oee_math     # subset
+./entry.sh lint                 # ruff lint + format check
+```
+
+Tests use a temporary SQLite database created fresh for every test (see
+`tests/conftest.py::fresh_db`), so they need no external services and run in
+a few seconds.
+
+## Why the OEE math tests matter most
+
+OEE arithmetic is this project's entire value proposition, so
+`test_oee_math.py` states each expected number in a comment next to the
+assertion, computed independently of the implementation (see
+[low-level-design.md](low-level-design.md) for the full worked examples):
+continuous running with no downtime, a single breakdown interval, a
+Performance-capped-at-100% edge case, zero planned time / zero count safety,
+and a two-machine line rollup that proves `OEE = Availability * Performance
+* Quality` still holds after aggregation, not just per machine.
+
+## End-to-end verification
+
+1. `./entry.sh up && ./entry.sh seed`
+2. `./entry.sh simulate` runs a full simulated day locally and prints a
+   per-machine and line-rollup OEE report -- Availability/Performance/Quality
+   should all be in `[0, 1]`, `OEE` should equal their product, and the
+   downtime Pareto for each machine (query the API after seeding real events,
+   or inspect the simulator's own events) should sum to its reported down
+   time.
+3. `curl -H "X-API-Key: $API_KEY" "$API_URL/oee/lines/1?day=2026-11-02"` shows
+   the line rollup through the real HTTP API.
+
+## CI
+
+`.github/workflows/ci.yml` runs lint and tests on every push / pull request,
+uploads JUnit and coverage reports, builds the Docker image and validates the
+compose file.

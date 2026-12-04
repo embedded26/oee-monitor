@@ -1,0 +1,25 @@
+[project]
+name = "oee-monitor"
+version = "1.0.0"
+description = "OEE (Overall Equipment Effectiveness) monitor for manufacturing lines: availability, performance and quality from machine state and part-count events"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Daksh Patel" }]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+ignore = ["B008"]
