@@ -2,11 +2,11 @@
 values. Each test states the arithmetic in a comment so the expected numbers
 can be checked by inspection, independent of the implementation."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
-from oee_monitor.db.models import CountEvent, Line, Machine, StateEvent
+from oee_monitor.db.models import CountEvent, Line, Machine, Product, ShiftPattern, StateEvent
 from oee_monitor.services.oee import compute_line_oee, compute_machine_oee
 
 START = datetime(2026, 1, 5, 8, 0, tzinfo=UTC)  # a Monday
@@ -171,3 +171,92 @@ def test_line_rollup_equals_weighted_aggregate_of_machines(db):
     assert result.performance == pytest.approx(1.0)
     assert result.oee == pytest.approx(result.availability * result.performance * result.quality)
     assert result.oee == pytest.approx(2500 / 2700)
+
+
+def _machine_with_shift(db, shift_end=time(10, 0)):
+    """A machine with a 1 s ideal cycle and a daily shift that starts at 08:00."""
+    line = _line(db)
+    db.add(
+        ShiftPattern(
+            line_id=line.id,
+            name="A",
+            weekdays="0,1,2,3,4,5,6",
+            start_time=time(8, 0),
+            end_time=shift_end,
+        )
+    )
+    machine = Machine(line_id=line.id, name="m1", ideal_cycle_time_s=1.0)
+    db.add(machine)
+    db.flush()
+    return machine
+
+
+def test_overtime_parts_do_not_raise_the_ratios(db):
+    """Shift 08:00-10:00, but the machine runs until 12:00.
+
+    In the shift: 1800 parts in 7200 s at 1 s ideal -> Performance = OEE = 0.25.
+    The 7200 overtime parts would lift that to 1.0 if they were counted.
+    """
+    machine = _machine_with_shift(db)
+    db.add(StateEvent(machine_id=machine.id, ts=START, state="RUNNING"))
+    db.add(CountEvent(machine_id=machine.id, ts=START + timedelta(hours=2), good_count=1800))
+    db.add(CountEvent(machine_id=machine.id, ts=START + timedelta(hours=4), good_count=7200))
+    db.commit()
+
+    result = compute_machine_oee(db, machine, START, START + timedelta(hours=4))
+
+    assert result.run_time_s == pytest.approx(7200.0)
+    assert result.total_count == 1800
+    assert result.unplanned_count == 7200
+    assert result.performance == pytest.approx(0.25)
+    assert result.oee == pytest.approx(0.25)
+
+
+def test_report_across_the_shift_end_is_split_by_running_time(db):
+    """One report at 10:30 covers 08:00-10:30, all RUNNING, and the shift ends at 10:00.
+    Planned share = 2 h / 2.5 h = 0.8, so 800 of 1000 parts count."""
+    machine = _machine_with_shift(db)
+    end = START + timedelta(hours=2, minutes=30)
+    db.add(StateEvent(machine_id=machine.id, ts=START, state="RUNNING"))
+    db.add(CountEvent(machine_id=machine.id, ts=end, good_count=900, reject_count=100))
+    db.commit()
+
+    result = compute_machine_oee(db, machine, START, end)
+
+    assert (result.good_count, result.reject_count, result.unplanned_count) == (720, 80, 200)
+
+
+def test_late_report_of_shift_parts_counts_in_full(db):
+    """The machine stops with the shift at 10:00 and the operator reports at 10:15."""
+    machine = _machine_with_shift(db)
+    stop = START + timedelta(hours=2)
+    db.add(StateEvent(machine_id=machine.id, ts=START, state="RUNNING"))
+    db.add(StateEvent(machine_id=machine.id, ts=stop, state="IDLE"))
+    report = stop + timedelta(minutes=15)
+    db.add(CountEvent(machine_id=machine.id, ts=report, good_count=3600))
+    db.commit()
+
+    result = compute_machine_oee(db, machine, START, START + timedelta(hours=4))
+
+    assert result.total_count == 3600
+    assert result.unplanned_count == 0
+    assert result.performance == pytest.approx(0.5)
+
+
+def test_products_reported_together_share_one_window(db):
+    """Two products reported at 09:00: 600 parts at 1 s and 300 at 4 s.
+    Performance = (600 * 1 + 300 * 4) / 3600 = 0.5."""
+    machine = _machine_with_shift(db, shift_end=time(9, 0))
+    product = Product(code="P", name="P", ideal_cycle_time_s=4.0)
+    db.add(product)
+    db.flush()
+    end = START + timedelta(hours=1)
+    db.add(StateEvent(machine_id=machine.id, ts=START, state="RUNNING"))
+    db.add(CountEvent(machine_id=machine.id, ts=end, good_count=600))
+    db.add(CountEvent(machine_id=machine.id, ts=end, good_count=300, product_id=product.id))
+    db.commit()
+
+    result = compute_machine_oee(db, machine, START, end)
+
+    assert result.total_count == 900
+    assert result.performance == pytest.approx(0.5)

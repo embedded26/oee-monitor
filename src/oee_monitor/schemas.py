@@ -1,13 +1,17 @@
 """Pydantic request/response models with validation rules."""
 
 from datetime import datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from oee_monitor.db.models import DOWNTIME_REASONS, MACHINE_STATES
+from oee_monitor.timeutil import as_utc
 
 Metric = Literal["oee", "availability", "performance", "quality"]
+
+# SQLite drops the offset when it stores a timestamp, so convert to UTC before that.
+UtcDatetime = Annotated[datetime, AfterValidator(as_utc)]
 
 
 def _validate_weekdays(value: str) -> str:
@@ -72,7 +76,7 @@ class StateEventCreate(BaseModel):
     state: Literal["RUNNING", "IDLE", "DOWN"]
     reason_code: str | None = None
     note: str = Field(default="", max_length=255)
-    ts: datetime | None = None
+    ts: UtcDatetime | None = None
 
     @model_validator(mode="after")
     def check_reason(self) -> "StateEventCreate":
@@ -100,7 +104,7 @@ class CountEventCreate(BaseModel):
     good_count: int = Field(default=0, ge=0)
     reject_count: int = Field(default=0, ge=0)
     product_id: int | None = None
-    ts: datetime | None = None
+    ts: UtcDatetime | None = None
 
     @model_validator(mode="after")
     def check_nonzero(self) -> "CountEventCreate":
@@ -148,8 +152,8 @@ class PlannedWindowCreate(BaseModel):
     weekdays: str | None = None
     start_time: time | None = None
     end_time: time | None = None
-    start_at: datetime | None = None
-    end_at: datetime | None = None
+    start_at: UtcDatetime | None = None
+    end_at: UtcDatetime | None = None
 
     _check_weekdays = field_validator("weekdays")(
         lambda v: _validate_weekdays(v) if v is not None else v
@@ -194,6 +198,7 @@ class OeeResult(BaseModel):
     good_count: int
     reject_count: int
     total_count: int
+    unplanned_count: int  # parts made outside planned time; not part of the ratios
     ideal_cycle_time_s: float
     availability: float
     performance: float

@@ -44,6 +44,10 @@ is real production but is not counted as Run Time for the Availability
 ratio, because Availability is always measured against Planned Production
 Time.
 
+The API cuts a query period off at the current time before calling the
+services, so a machine's last state is never extended into the future
+(`api/period.py`).
+
 ### Down Time
 
 `Down Time = Planned Production Time - Run Time`. This bundles both reported
@@ -68,6 +72,15 @@ OEE          = Availability x Performance x Quality
   whose timestamp falls in `(start, end]` (a count event's timestamp marks
   the *end* of the accumulation window it reports -- "500 good parts since
   the last report, as of 14:00" -- so it belongs to the period it closes).
+  Only parts made in planned time count, to match Run Time; otherwise
+  overtime parts would inflate Performance. A report covers the time since
+  the previous one. If the machine ran both inside and outside planned time
+  in that window, its parts are split by running time: 1000 parts reported
+  at 10:30 for a run since 08:00, with the shift ending at 10:00, give
+  `1000 x 2 h / 2.5 h = 800` planned parts. The rest is `unplanned_count`.
+  This assumes an even production rate while RUNNING. Report `IDLE` when a
+  machine stands still in a break, and report counts at shift changes when
+  exact figures matter.
 - **Ideal Cycle Time** is the machine's configured `ideal_cycle_time_s`
   unless count events in the period reference a `Product` with its own ideal
   cycle time, in which case a count-weighted average across the products

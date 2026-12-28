@@ -19,7 +19,12 @@ planned-production window counts against availability).
     OEE = Availability x Performance x Quality
 
 Total Count = Good Count + Reject Count, summed from CountEvent rows whose
-timestamp falls in the period. The ideal cycle time used is the machine's
+timestamp falls in the period, for the parts made in planned time only. Run Time
+excludes overtime, so counting overtime parts would inflate Performance. A count
+report covers the time since the previous report; if that spans planned and
+unplanned running time, its parts are split in proportion (see
+``_planned_share``). Parts made outside planned time are reported separately as
+``unplanned_count``. The ideal cycle time used is the machine's
 default unless count events reference a product with its own, in which case
 a weighted-average ideal cycle time (weighted by each product's total count)
 is used -- this keeps Performance correct when a machine runs more than one
@@ -33,7 +38,10 @@ reportable states rather than errors.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -41,70 +49,108 @@ from sqlalchemy.orm import Session
 from oee_monitor.db.models import CountEvent, Machine, Product
 from oee_monitor.schemas import OeeResult
 from oee_monitor.services.calendar import Interval, planned_production_intervals
-from oee_monitor.services.state_intervals import machine_state_intervals
+from oee_monitor.services.state_intervals import StateInterval, machine_state_intervals
+from oee_monitor.timeutil import as_utc
 
 
-def _overlap_seconds(a_start: datetime, a_end: datetime, b: Interval) -> float:
-    s = max(a_start, b.start)
-    e = min(a_end, b.end)
-    return max(0.0, (e - s).total_seconds())
+@dataclass(frozen=True)
+class _Counts:
+    good: int
+    reject: int
+    unplanned: int
+    ideal_cycle_time_s: float
 
 
-def _running_time_within_planned(running_intervals: list, planned: list[Interval]) -> float:
-    """Sum of RUNNING-state time that overlaps the planned-production
-    calendar. Time a machine happens to run outside its planned window (e.g.
-    unplanned overtime during a scheduled break) is real production but does
-    not count toward the official Availability ratio, which is always taken
-    over Planned Production Time."""
-    return sum(_overlap_seconds(iv.start, iv.end, p) for iv in running_intervals for p in planned)
+def _running_within_planned(
+    running: list[StateInterval], planned: list[Interval]
+) -> list[Interval]:
+    """RUNNING-state time that overlaps the planned-production calendar. Time a
+    machine happens to run outside its planned window (e.g. unplanned overtime
+    during a scheduled break) is real production but does not count toward the
+    official ratios, which are always taken over Planned Production Time."""
+    overlaps = (
+        Interval(max(iv.start, p.start), min(iv.end, p.end)) for iv in running for p in planned
+    )
+    return [iv for iv in overlaps if iv.seconds > 0]
 
 
-def _counts_and_ideal_cycle(
-    db: Session, machine: Machine, start: datetime, end: datetime
-) -> tuple[int, int, float]:
+def _seconds_within(
+    intervals: Sequence[Interval | StateInterval], start: datetime, end: datetime
+) -> float:
+    return sum(Interval(max(iv.start, start), min(iv.end, end)).seconds for iv in intervals)
+
+
+def _planned_share(
+    start: datetime,
+    end: datetime,
+    running: list[StateInterval],
+    productive: list[Interval],
+    planned: list[Interval],
+) -> float:
+    """Fraction of the parts reported for (start, end] that was made in planned time.
+
+    Parts are assumed to be made evenly while the machine is RUNNING. Without any
+    RUNNING time to go by, the report's own timestamp decides.
+    """
+    running_s = _seconds_within(running, start, end)
+    if running_s > 0:
+        return _seconds_within(productive, start, end) / running_s
+    return 1.0 if any(p.start < end <= p.end for p in planned) else 0.0
+
+
+def _count_parts(
+    db: Session,
+    machine: Machine,
+    start: datetime,
+    end: datetime,
+    running: list[StateInterval],
+    productive: list[Interval],
+    planned: list[Interval],
+) -> _Counts:
     # A count event's timestamp marks the end of the accumulation window it
     # reports (e.g. "500 good parts since the last report, as of 14:00"), so
     # it belongs to the period it closes: (start, end].
     rows = (
         db.execute(
-            select(CountEvent).where(
+            select(CountEvent)
+            .where(
                 CountEvent.machine_id == machine.id,
                 CountEvent.ts > start,
                 CountEvent.ts <= end,
             )
+            .order_by(CountEvent.ts)
         )
         .scalars()
         .all()
     )
-    good = sum(r.good_count for r in rows)
-    reject = sum(r.reject_count for r in rows)
-    total = good + reject
-    if total == 0:
-        return good, reject, machine.ideal_cycle_time_s
-
     product_ids = {r.product_id for r in rows if r.product_id is not None}
-    if not product_ids:
-        return good, reject, machine.ideal_cycle_time_s
-
     products = {
         p.id: p
         for p in db.execute(select(Product).where(Product.id.in_(product_ids))).scalars().all()
     }
-    weighted_sum = 0.0
-    weighted_count = 0
-    for r in rows:
-        count = r.good_count + r.reject_count
-        cycle = (
-            products[r.product_id].ideal_cycle_time_s
-            if r.product_id in products
-            else machine.ideal_cycle_time_s
-        )
-        weighted_sum += cycle * count
-        weighted_count += count
-    ideal_cycle_time = (
-        weighted_sum / weighted_count if weighted_count else machine.ideal_cycle_time_s
+
+    good = reject = unplanned = weighted_cycle = 0.0
+    window_start = start
+    # Reports with the same timestamp (one per product) cover the same window.
+    for ts, group in groupby(rows, key=lambda r: as_utc(r.ts)):
+        share = _planned_share(window_start, ts, running, productive, planned)
+        window_start = ts
+        for r in group:
+            count = r.good_count + r.reject_count
+            product = products.get(r.product_id) if r.product_id is not None else None
+            cycle = product.ideal_cycle_time_s if product else machine.ideal_cycle_time_s
+            good += share * r.good_count
+            reject += share * r.reject_count
+            unplanned += (1 - share) * count
+            weighted_cycle += cycle * share * count
+
+    total = good + reject
+    return _Counts(
+        good=round(good),
+        reject=round(reject),
+        unplanned=round(unplanned),
+        ideal_cycle_time_s=weighted_cycle / total if total > 0 else machine.ideal_cycle_time_s,
     )
-    return good, reject, ideal_cycle_time
 
 
 def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: datetime) -> OeeResult:
@@ -113,10 +159,12 @@ def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: dat
 
     intervals = machine_state_intervals(db, machine.id, start, end)
     running = [iv for iv in intervals if iv.state == "RUNNING"]
-    run_time_s = _running_time_within_planned(running, planned)
+    productive = _running_within_planned(running, planned)
+    run_time_s = sum(iv.seconds for iv in productive)
     down_time_s = max(0.0, planned_time_s - run_time_s)
 
-    good, reject, ideal_cycle_time_s = _counts_and_ideal_cycle(db, machine, start, end)
+    counts = _count_parts(db, machine, start, end, running, productive, planned)
+    good, reject, ideal_cycle_time_s = counts.good, counts.reject, counts.ideal_cycle_time_s
     total = good + reject
 
     availability = (run_time_s / planned_time_s) if planned_time_s > 0 else 0.0
@@ -136,6 +184,7 @@ def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: dat
         good_count=good,
         reject_count=reject,
         total_count=total,
+        unplanned_count=counts.unplanned,
         ideal_cycle_time_s=ideal_cycle_time_s,
         availability=availability,
         performance=performance,
@@ -167,6 +216,7 @@ def compute_line_oee(
             good_count=0,
             reject_count=0,
             total_count=0,
+            unplanned_count=0,
             ideal_cycle_time_s=0.0,
             availability=0.0,
             performance=0.0,
@@ -200,6 +250,7 @@ def compute_line_oee(
         good_count=good,
         reject_count=reject,
         total_count=total,
+        unplanned_count=sum(r.unplanned_count for r in results),
         ideal_cycle_time_s=ideal_cycle_time_s,
         availability=availability,
         performance=performance,

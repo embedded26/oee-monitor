@@ -137,9 +137,8 @@ def _run_and_count(
     part counter would be polled periodically rather than per-part.
 
     If ``planned`` (a list of planned-production ``Interval``s) is given, the
-    segment is first clipped to it so that no parts are counted during a
-    scheduled break even though the machine's reported state is RUNNING
-    through it (operators are off the line, so nothing is actually made)."""
+    segment is first clipped to it and the machine reports IDLE during the
+    gaps: operators are off the line in a break, so nothing is made."""
     segments = [(start, end)]
     if planned is not None:
         segments = []
@@ -147,6 +146,10 @@ def _run_and_count(
             s, e = max(start, p.start), min(end, p.end)
             if e > s:
                 segments.append((s, e))
+                if s > start:
+                    db.add(StateEvent(machine_id=machine_id, ts=s, state="RUNNING"))
+                if e < end:
+                    db.add(StateEvent(machine_id=machine_id, ts=e, state="IDLE"))
 
     for seg_start, seg_end in segments:
         _run_and_count_segment(
