@@ -32,6 +32,7 @@ class MachineSpec:
     name: str
     ideal_cycle_s: float
     buffer_after: int = 0  # places for parts between this machine and the next one
+    travel_s: float = 0.0  # time a part needs to get there
 
 
 @dataclass(frozen=True)
@@ -66,8 +67,8 @@ class LineSpec:
         if len(set(names)) != len(names):
             raise ValueError("machine names must be unique on a line")
         for m in self.machines:
-            if m.ideal_cycle_s <= 0 or m.buffer_after < 0:
-                raise ValueError(f"invalid cycle time or buffer size for {m.name}")
+            if m.ideal_cycle_s <= 0 or m.buffer_after < 0 or m.travel_s < 0:
+                raise ValueError(f"invalid cycle time, buffer size or travel time for {m.name}")
         for c in self.conditions:
             unknown = set(c.affects) - set(names)
             if unknown:

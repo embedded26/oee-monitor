@@ -70,7 +70,11 @@ def disturb(s: Scenario, stress: str, rng: random.Random) -> tuple[Scenario, Lin
         )
     if stress in ("jams", "all"):
         machines = tuple(replace(m, jams_per_hour=rng.uniform(2, 8)) for m in machines)
-    told = spec.machines
+    # The travel time is a setting like the others, so it is known, but not exactly.
+    told = tuple(
+        replace(a, travel_s=m.transit_s * rng.uniform(0.7, 1.3))
+        for a, m in zip(spec.machines, machines, strict=True)
+    )
     if stress in ("wrong cycle times", "all"):
         told = tuple(
             replace(m, ideal_cycle_s=m.ideal_cycle_s * rng.uniform(0.95, 1.05)) for m in told

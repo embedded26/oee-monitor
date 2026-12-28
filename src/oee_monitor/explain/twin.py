@@ -7,6 +7,7 @@ together, one array element per combination, which makes an exact split affordab
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 
 import numpy as np
@@ -25,6 +26,7 @@ class Twin:
         self.capacity = flow.capacity
         self.initial = np.array([level for level, _, _ in flow.initial])
         self.potential = np.array([flow.step_s / m.ideal_cycle_s for m in shift.spec.machines])
+        self.delay = [round(m.travel_s / flow.step_s) for m in shift.spec.machines[:-1]]
         self.counts = np.zeros(self.steps, dtype=bool)
         for iv in shift.planned:
             self.counts[flow.slice(iv.start, iv.end)] = True
@@ -64,6 +66,9 @@ class Twin:
         combinations = len(removed)
         machines = len(self.potential)
         stock = [np.full(combinations, level) for level in self.initial]
+        # Parts on their way to the next machine: they need a place but cannot be taken yet.
+        travelling = [deque([np.zeros(combinations)] * d) for d in self.delay]
+        ready = list(stock)
         speed = [np.zeros(combinations)] * machines
         passed = [np.ones(combinations)] * machines
         total = np.zeros(combinations)
@@ -74,13 +79,17 @@ class Twin:
                     speed[i], passed[i] = self._capability(i, now, removed)
                 flow = speed[i]
                 if i > 0:
-                    flow = np.minimum(flow, stock[i - 1])
+                    flow = np.minimum(flow, ready[i - 1])
                 if i < machines - 1:
                     flow = np.minimum(flow, (self.capacity[i] - stock[i]) / passed[i])
                 if i > 0:
                     stock[i - 1] = stock[i - 1] - flow
+                    ready[i - 1] = ready[i - 1] - flow
                 if i < machines - 1:
-                    stock[i] = stock[i] + flow * passed[i]
+                    delivered = flow * passed[i]
+                    stock[i] = stock[i] + delivered
+                    travelling[i].append(delivered)
+                    ready[i] = ready[i] + travelling[i].popleft()
                 elif self.counts[k]:
                     total += flow * passed[i]
         return total

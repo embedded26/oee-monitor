@@ -1,8 +1,9 @@
 """Rebuilds the number of parts between machines from their counters.
 
 No level sensor is needed. The stock between two machines changes by what the first one delivers minus
-what the second one takes. Only the stock at the start is unknown, and it is confined by the fact that
-a buffer can hold neither fewer than zero parts nor more than its size.
+what the second one takes. Only the stock at the start is unknown, and it is confined by the fact
+that a buffer can hold neither fewer than zero parts nor more than its size. If the record shows the
+buffer both empty and full, it shows the size of the buffer as well, and a wrong setting is corrected.
 """
 
 from __future__ import annotations
@@ -15,10 +16,9 @@ from oee_monitor.explain.model import Interval, LineSpec
 from oee_monitor.explain.signals import Counter
 from oee_monitor.explain.timeline import Activity, Segment
 
-# Two machines are not read at the same instant, so a difference of counters can be off by one part.
-_SKEW = 1
 _LONG = 0.1  # share of the time
 _MARGIN_S = 3.0
+_CERTAIN_S = 60  # steps at an end of the buffer before its size is taken from the counters
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,9 @@ class Flow:
     done: np.ndarray  # parts finished per machine, good and rejected [machine, time]
     good: np.ndarray
     stock: np.ndarray  # parts after machine i, including the one inside machine i+1
-    capacity: np.ndarray
+    ready: np.ndarray  # the same without the parts that still travel to machine i+1
+    capacity: np.ndarray  # as observed, where the counters show it, or else as configured
+    skew: np.ndarray  # by how many parts the counters of two machines can disagree
     waiting: np.ndarray  # does the machine report that it waits? [machine, time]
     initial: tuple[tuple[float, float, float], ...]
     warnings: tuple[str, ...]
@@ -41,14 +43,36 @@ class Flow:
 
     def starved(self, i: int) -> np.ndarray:
         """Per time step: is there nothing for machine ``i`` to take?"""
-        return self.stock[i - 1] <= (_SKEW if self.capacity[i - 1] >= 4 else 0)
+        return self.ready[i - 1] <= self._tolerance(i - 1)
 
     def blocked(self, i: int) -> np.ndarray:
         """Per time step: is there no room behind machine ``i``?"""
         if self.capacity[i] < 3:
             return self.stock[i] >= self.capacity[i]
         # The place inside the next machine is empty if that machine waits for another reason.
-        return self.stock[i] >= self.capacity[i] - _SKEW - self.waiting[i + 1]
+        free = self.capacity[i] - self.stock[i] - self.waiting[i + 1]
+        return free <= self._tolerance(i)
+
+    def _tolerance(self, buffer: int) -> float:
+        """How close to an end counts as the end when a machine reports that it waits.
+
+        The wait itself is strong evidence that a neighbour is the reason, so this is generous.
+        """
+        size = self.capacity[buffer]
+        return 0.0 if size < 3 else min(max(self.skew[buffer], 0.15 * size), 0.4 * size)
+
+    def unhindered(self, i: int) -> np.ndarray:
+        """Per time step: is it certain that no neighbour limits machine ``i``?"""
+        free = np.ones(len(self.grid), dtype=bool)
+        if i > 0:
+            free &= self.ready[i - 1] >= self._distance(i - 1)
+        if i < len(self.capacity):
+            free &= self.capacity[i] - self.stock[i] >= self._distance(i)
+        return free
+
+    def _distance(self, buffer: int) -> float:
+        size = self.capacity[buffer]
+        return 1.0 if size < 4 else min(self.skew[buffer] + 1, 0.4 * size)
 
 
 def rebuild_flow(
@@ -75,75 +99,123 @@ def rebuild_flow(
                 # Machines come back one after the other, so leave a margin for the last one.
                 seen[i, (grid >= s.start - _MARGIN_S) & (grid < s.end + _MARGIN_S)] = False
 
-    stock = np.zeros((len(capacity), steps))
+    jumps = [_largest_jump(c) for c in good]
+    skew = np.array([max(a, b) for a, b in zip(jumps, jumps[1:], strict=False)], dtype=float)
+    stock, ready = np.zeros((len(capacity), steps)), np.zeros((len(capacity), steps))
     initial, warnings = [], []
-    for i, size in enumerate(capacity):
+    for i in range(len(capacity)):
         relative = good_at[i] - done_at[i + 1]
-        restarts = good[i].restarts + good[i + 1].restarts + reject[i + 1].restarts
-        edges = [window.start, *sorted(set(restarts)), window.end]
+        travelling = good_at[i] - good[i].at(grid - spec.machines[i].travel_s)
         can_fill = np.ones(steps, dtype=bool)
         if i > 0:
-            can_fill = stock[i - 1] > (_SKEW if capacity[i - 1] >= 4 else 0)
+            can_fill = ready[i - 1] > (skew[i - 1] if capacity[i - 1] >= 4 else 0)
+        restarts = good[i].restarts + good[i + 1].restarts + reject[i + 1].restarts
+        edges = [window.start, *sorted(set(restarts)), window.end]
         # Parts are lost from the record at a restart, so the stock is fitted anew after each one.
-        for a, b in zip(edges, edges[1:], strict=False):
-            span = (grid >= a) & (grid < b)
-            valid = span & seen[i] & seen[i + 1]
-            if not valid.any():
-                stock[i, span] = np.clip(relative[span] + size / 2, 0, size)
-                if a == window.start:
-                    initial.append((size / 2, 0.0, float(size)))
-                continue
-            low = max(0.0, float(-relative[valid].min()))
-            high = float(size - relative[valid].max())
-            if low - high > 2 * _SKEW:
-                names = spec.machines[i].name, spec.machines[i + 1].name
-                warnings.append(
-                    f"counters of {names[0]} and {names[1]} do not fit a buffer of "
-                    f"{int(size) - 1} places: {low - high:.0f} parts too many or too few"
-                )
-            level = _best_level(
-                relative, size, low, high, valid, waiting[i + 1], waiting[i], can_fill
+        spans = [
+            (grid >= a) & (grid < b) & seen[i] & seen[i + 1]
+            for a, b in zip(edges, edges[1:], strict=False)
+        ]
+        configured = capacity[i]
+        views = [
+            _View(relative, travelling, valid, waiting[i + 1], waiting[i], can_fill, skew[i])
+            for valid in spans
+            if valid.any()
+        ]
+        capacity[i] = max([v.capacity(configured) for v in views], default=configured)
+        if capacity[i] - configured > max(2 * skew[i], 0.3 * configured):
+            names = spec.machines[i].name, spec.machines[i + 1].name
+            warnings.append(
+                f"counters of {names[0]} and {names[1]} do not fit a buffer of "
+                f"{int(configured) - 1} places: they need {capacity[i] - 1:.0f}"
             )
-            stock[i, span] = np.clip(relative[span] + level, 0, size)
+        remaining = iter(views)
+        for a, b, valid in zip(edges, edges[1:], spans, strict=False):
+            span = (grid >= a) & (grid < b)
+            if valid.any():
+                level, low, high = next(remaining).level(capacity[i])
+            else:
+                level, low, high = capacity[i] / 2, 0.0, capacity[i]
+            stock[i, span] = np.clip(relative[span] + level, 0, capacity[i])
+            ready[i, span] = np.clip(relative[span] - travelling[span] + level, 0, capacity[i])
             if a == window.start:
-                initial.append((level, min(low, high), max(low, high)))
+                initial.append((level, low, high))
     return Flow(
-        grid, step, done_at, good_at, stock, capacity, waiting, tuple(initial), tuple(warnings)
+        grid,
+        step,
+        done_at,
+        good_at,
+        stock,
+        ready,
+        capacity,
+        skew,
+        waiting,
+        tuple(initial),
+        tuple(warnings),
     )
 
 
-def _best_level(
-    relative: np.ndarray,
-    size: float,
-    low: float,
-    high: float,
-    valid: np.ndarray,
-    next_waits: np.ndarray,
-    this_waits: np.ndarray,
-    can_fill: np.ndarray,
-) -> float:
-    """Choose the stock at the start among the possible ones.
+def _largest_jump(counter: Counter) -> float:
+    """Usual upper limit of the parts between two readings, which is how late a reading can be."""
+    steps = [s.high for s in counter.steps if s.high > 0]
+    return max(1.0, float(np.quantile(steps, 0.98))) if steps else 1.0
 
-    The best value explains the most seconds of two kinds. The next machine waits when the buffer is
-    empty, and this one when it is full. And a level that stays at its highest or lowest value for a
-    long time is held there by the end of the buffer, even if the waits are too short to be reported.
-    A machine that is starved itself (``can_fill`` is false) cannot fill the buffer behind it.
-    Without either sign the middle of the range is used.
+
+@dataclass(frozen=True)
+class _View:
+    """One buffer in one stretch of time without a counter restart.
+
+    ``relative`` is its stock up to an unknown constant. The next machine waits when nothing is ready
+    for it, and this one when the buffer is full. A machine that is starved itself (``can_fill`` is
+    false) cannot fill the buffer behind it.
     """
-    if low > high:
-        return (low + high) / 2
-    candidates = np.arange(np.ceil(low), np.floor(high) + 1)
-    if not len(candidates):
-        return (low + high) / 2
-    middle = (low + high) / 2
-    levels, fillable = relative[valid], relative[valid & can_fill]
-    empty, full = relative[valid & next_waits], relative[valid & can_fill & this_waits]
 
-    def score(level: float) -> tuple[int, float]:
-        explained = int((empty + level <= _SKEW).sum() + (full + level >= size - _SKEW).sum())
-        at_bottom = int((levels + level <= _SKEW).sum())
-        at_top = int((fillable + level >= size - _SKEW).sum())
-        explained += sum(held for held in (at_bottom, at_top) if held >= _LONG * len(levels))
-        return explained, -abs(level - middle)
+    relative: np.ndarray
+    travelling: np.ndarray
+    valid: np.ndarray
+    next_waits: np.ndarray
+    this_waits: np.ndarray
+    can_fill: np.ndarray
+    skew: float
 
-    return float(max(candidates, key=score))
+    def _range(self) -> tuple[float, float]:
+        """Lowest and highest value, without the short spikes that late readings cause."""
+        ready = (self.relative - self.travelling)[self.valid]
+        full = self.relative[self.valid]
+        return float(np.quantile(ready, 0.005)), float(np.quantile(full, 0.995))
+
+    def _held(self, bottom: float, top: float) -> tuple[int, int]:
+        """Steps at the lowest and at the highest level that show a real end of the buffer."""
+        ready = self.relative - self.travelling
+        at_bottom = self.valid & (ready <= bottom + self.skew)
+        at_top = self.valid & self.can_fill & (self.relative >= top - self.skew)
+        return tuple(  # type: ignore[return-value]
+            int((where & waits).sum()) + (int(where.sum()) if self._long(where) else 0)
+            for where, waits in ((at_bottom, self.next_waits), (at_top, self.this_waits))
+        )
+
+    def _long(self, where: np.ndarray) -> bool:
+        """A level that stays at its extreme for long is held there, even if no wait is reported."""
+        return bool(where.sum() >= _LONG * self.valid.sum())
+
+    def capacity(self, configured: float) -> float:
+        """The size that the counters show. The configured one is kept unless they contradict it."""
+        bottom, top = self._range()
+        span = top - bottom
+        if span > configured:
+            return round(span)
+        at_bottom, at_top = self._held(bottom, top)
+        if min(at_bottom, at_top) >= _CERTAIN_S and span >= 0.6 * configured >= 3:
+            return max(round(span), 1)
+        return configured
+
+    def level(self, size: float) -> tuple[float, float, float]:
+        """Stock at the start of the window: best, lowest and highest possible value."""
+        bottom, top = self._range()
+        low, high = max(0.0, -bottom), max(0.0, size - top)
+        if high - low <= 1:
+            return (low + high) / 2, min(low, high), max(low, high)
+        at_bottom, at_top = self._held(bottom, top)
+        if at_bottom == at_top == 0:
+            return (low + high) / 2, low, high
+        return (low if at_bottom >= at_top else high), low, high

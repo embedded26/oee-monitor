@@ -193,11 +193,7 @@ def _judge_silence(
 def _find_slow_running(shift: Observed, i: int, add: Add) -> None:
     """Measure the cycle time where no neighbour limits the machine, and find where it changed."""
     spec, flow = shift.spec.machines[i], shift.flow
-    free = np.ones(len(flow.grid), dtype=bool)
-    if i > 0:
-        free &= flow.stock[i - 1] >= (2 if flow.capacity[i - 1] >= 4 else 1)
-    if i < len(shift.spec.machines) - 1:
-        free &= flow.stock[i] <= flow.capacity[i] - (2 if flow.capacity[i] >= 4 else 1)
+    free = flow.unhindered(i)
     running = np.zeros_like(free)
     for s in shift.timelines[i]:
         where = flow.slice(s.start, s.end)
