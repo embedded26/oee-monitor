@@ -1,4 +1,6 @@
+import os
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -6,6 +8,7 @@ from sqlalchemy import func, select
 
 from oee_monitor import gateway_sync
 from oee_monitor.db.models import CountEvent, Line, LineCondition, Machine, SignalSample, StateEvent
+from oee_monitor.db.session import session_factory
 from oee_monitor.gateway_sync import Gateway, http_fetch, match_tags, sync
 
 NOW = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
@@ -69,6 +72,46 @@ def test_it_continues_after_a_break(db, line):
     assert sync(db, Gateway(fake), NOW + timedelta(minutes=1)) == 601
     counted = db.scalar(select(func.sum(CountEvent.good_count)))
     assert counted == 899  # every part once, although the counter was read in two rounds
+
+
+def totals(db):
+    db.expire_all()
+    states = db.scalar(select(func.count()).select_from(StateEvent))
+    return db.scalar(select(func.sum(CountEvent.good_count))), states
+
+
+def test_a_second_sync_that_overtakes_the_first(db, line):
+    """The other one runs completely while this one waits for the gateway."""
+    began = [(NOW - timedelta(seconds=900), 6.0, "good")]
+    fake = FakeGateway({("filler", "good_total"): counting(900), ("filler", "state"): began})
+    overtaken = []
+
+    def slow(path, query):
+        if path.endswith("measurements") and not overtaken:
+            overtaken.append(True)
+            with session_factory()() as other:
+                sync(other, Gateway(fake), NOW + timedelta(minutes=1))
+        return fake(path, query)
+
+    sync(db, Gateway(slow), NOW + timedelta(minutes=1))
+    assert overtaken
+    assert totals(db) == (899, 1)
+
+
+@pytest.mark.skipif(os.environ["DATABASE_URL"].startswith("sqlite"), reason="needs row locks")
+def test_many_syncs_at_once(db, line):
+    began = [(NOW - timedelta(seconds=900), 6.0, "good")]
+    fake = FakeGateway({("filler", "good_total"): counting(900), ("filler", "state"): began})
+
+    def work(n):
+        with session_factory()() as other:
+            for step in range(5):  # each round sees more of the history
+                sync(other, Gateway(fake), NOW - timedelta(seconds=800 - 200 * step + n))
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(work, range(4)))
+    sync(db, Gateway(fake), NOW + timedelta(minutes=1))
+    assert totals(db) == (899, 1)
 
 
 def test_values_that_may_be_incomplete_wait_for_the_next_round(db, line):

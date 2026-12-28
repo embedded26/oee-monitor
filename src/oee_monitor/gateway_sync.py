@@ -4,7 +4,9 @@
 
 The gateway stores every value it reads from the PLCs. This program reads that history again and
 again and stores what is new. It keeps no position of its own: it continues from the newest sample
-in the database, so it can be stopped, restarted or run twice without losing or doubling anything.
+in the database, so it can be stopped, restarted or run twice at the same time without doubling
+anything. The gateway stores a value right after reading it, or never. A value that it stored more
+than 30 seconds after a newer one would be missed.
 
 A device of the gateway belongs to the machine named in it, as ``line.machine``. The machine name
 alone is enough if only one line has such a machine. The tags must be named like the signals:

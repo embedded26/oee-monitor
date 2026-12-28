@@ -6,8 +6,8 @@ engine cannot hide itself here. Run it as a program:
     python -m oee_monitor.explain.verify certificate.json [samples.csv]
 
 Without samples it checks that the claims follow from the evidence in the certificate. With the
-samples it also checks that the evidence is what was recorded and that nothing was left out. It does
-not check that the line twin is a good model. For that, the certificate states the model error.
+samples it also checks that the evidence is what was recorded and that nothing was left out. What it
+cannot check is listed by :func:`unchecked` and printed with the result.
 """
 
 from __future__ import annotations
@@ -22,6 +22,9 @@ from typing import Any
 
 _STOPPED_EXCEPT = {4, 5, 6, 13, 14}  # PackML numbers for idle, suspended and running states
 _WIDTHS = (1 << 16, 1 << 32)
+_TABLE_LIMIT = 10  # up to this many causes a certificate must hold the table of outcomes
+_MAX_MODEL_ERROR = 0.03
+_MEASURED = ("slow", "pace", "scrap")
 
 Reading = tuple[str, float, float]
 
@@ -32,6 +35,7 @@ def verify(certificate: dict[str, Any], samples: Iterable[Reading] | None = None
     try:
         check.result()
         check.account()
+        check.confidence()
         check.shares()
         check.episodes()
         if samples is not None:
@@ -39,6 +43,23 @@ def verify(certificate: dict[str, Any], samples: Iterable[Reading] | None = None
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         check.problems.append(f"the certificate is malformed: {type(exc).__name__}: {exc}")
     return check.problems
+
+
+def unchecked(certificate: dict[str, Any], samples: bool) -> list[str]:
+    """What a certificate without problems still leaves to trust."""
+    open_points = ["that the line model fits the real line; the certificate states its error"]
+    if certificate["outcomes"] is None:
+        open_points.append(
+            "how the loss is shared between the causes: there are too many for a table of "
+            "outcomes, so only the sum was checked"
+        )
+    else:
+        open_points.append("the outputs in the table of outcomes, which come from the line model")
+    if any(c["kind"] in _MEASURED for c in certificate["causes"]):
+        open_points.append("the measured speed and scrap of slow, pace and scrap episodes")
+    if not samples:
+        open_points.append("that the evidence was really recorded, because no samples were given")
+    return open_points
 
 
 class _Check:
@@ -108,10 +129,25 @@ class _Check:
             "sum of all losses", lost, total + account["structural"] + account["model_error"], 1e-4
         )
 
+    def confidence(self) -> None:
+        """The model error is what lies outside the range that the counter allows."""
+        account, result, stated = self.c["account"], self.c["result"], self.c["diagnostics"]
+        twin, ideal = account["as_happened"], result["ideal_parts"]
+        miss = max(result["good_parts"] - twin, twin - result["good_parts_high"], 0.0)
+        share = miss / ideal if ideal else 0.0
+        self.equal("share of the model error", stated["model_error_share"], share)
+        low = share > _MAX_MODEL_ERROR or bool(stated["warnings"])
+        self.expect(stated["low_confidence"] == low, "the stated confidence is wrong")
+        for c in self.c["causes"]:
+            points = 100 * c["parts"] / ideal if ideal else 0.0
+            self.equal(f"OEE points of {c['key']}", c["oee_points"], points)
+
     def shares(self) -> None:
         """Compute the shares again from the table of outcomes."""
         table = self.c["outcomes"]
         if table is None:
+            few = len(self.c["causes"]) <= _TABLE_LIMIT
+            self.expect(not few, "the table of outcomes is missing, so no share is proven")
             return
         order, parts = table["order"], table["parts"]
         n = len(order)
@@ -142,6 +178,14 @@ class _Check:
                 )
                 if cause["kind"] == "stop":
                     self._stop(cause, e)
+                if cause["kind"] in _MEASURED:
+                    own = [
+                        r for r in self.cited(e["evidence"]) if r[0].startswith(f"{e['machine']}.")
+                    ]
+                    self.expect(
+                        bool(own) and e["machine"] == cause["machine"],
+                        f"{cause['key']}: no reading of {cause['machine']} is cited",
+                    )
             if cause["kind"] == "condition":
                 readings = self.cited(cause["evidence"])
                 limit = limits[cause["signal"]]
@@ -244,6 +288,9 @@ def main(arguments: list[str]) -> int:
         cited, total = len(certificate["evidence"]), certificate["input"]["samples"]
         checked = "the evidence and the recorded samples" if samples else "the evidence"
         print(f"OK. The claims follow from {checked} ({cited} of {total} samples cited).")
+        print("Not checked:")
+        for point in unchecked(certificate, samples is not None):
+            print(f"- {point}")
     return 1 if problems else 0
 
 

@@ -39,6 +39,7 @@ def store_samples(db: Session, line: Line, rows: Sequence[Row]) -> int:
     unknown = {signal for signal, _, _ in rows} - set(known_signals(line))
     if unknown:
         raise UnknownSignal(f"signals not configured for this line: {sorted(unknown)[:5]}")
+    _lock(db, line)
     dialect = db.get_bind().dialect.name
     insert = postgresql.insert if dialect == "postgresql" else sqlite.insert
     stored = 0
@@ -52,6 +53,15 @@ def store_samples(db: Session, line: Line, rows: Sequence[Row]) -> int:
         )
         stored += len(db.execute(statement).all())
     return stored
+
+
+def _lock(db: Session, line: Line) -> None:
+    """Let one writer at a time store signals of this line, until the transaction ends.
+
+    Several API processes and the sync may work on the same line. SQLite ignores the lock, but there
+    the first write of a transaction already keeps other writers out.
+    """
+    db.execute(select(Line.id).where(Line.id == line.id).with_for_update(key_share=True))
 
 
 def load_ledger(db: Session, line: Line, start: datetime, end: datetime) -> Ledger:
@@ -75,12 +85,15 @@ def project_events(db: Session, line: Line, until: Mapping[str, datetime]) -> No
     Each machine remembers how far this has been done. Samples that arrive later for a time before
     that mark still count in explanations, which read the raw signals, but not in the events.
     """
+    _lock(db, line)
     for machine in line.machines:
         if machine.name in until:
             _project_machine(db, line, machine, until[machine.name])
 
 
 def _project_machine(db: Session, line: Line, machine: Machine, until: datetime) -> None:
+    # Another process may have moved the mark since this object was loaded.
+    db.refresh(machine, ["projected_until"])
     since = as_utc(machine.projected_until) if machine.projected_until else None
     if since and until <= since:
         return

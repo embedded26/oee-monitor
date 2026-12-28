@@ -32,8 +32,13 @@ ADR-0003 states that this service has no polling loop.
 ## Consequences
 
 - Positive: an explanation can cite the readings it rests on, and late samples correct it.
-- Positive: the sync can be stopped, restarted or run twice without losing or doubling anything.
+- Positive: the sync can be stopped, restarted or run twice at the same time without doubling anything.
+  Writers of one line take turns, so several API replicas are safe as well.
 - Negative: raw samples need far more space than events. A line of four machines stores about 6,000 rows
   per hour. There is no retention job yet.
+- Negative: the sync reads again only the last 30 seconds before the newest sample of each signal. A
+  value that the gateway stored later than that would be missed. The present gateway stores a value right
+  after reading it and drops it if that fails, so this does not happen today. It would with a gateway that
+  buffers.
 - Negative: events are derived once. Samples that arrive for a time before the last derived one change
   the explanation but not the events.

@@ -9,8 +9,8 @@ import oee_monitor
 from oee_monitor.explain.certificate import build_certificate, input_samples
 from oee_monitor.explain.engine import explain
 from oee_monitor.explain.model import Interval
-from oee_monitor.explain.verify import main, verify
-from oee_monitor.plant.faults import Breakdown, CounterReset, UtilityDrop
+from oee_monitor.explain.verify import main, unchecked, verify
+from oee_monitor.plant.faults import Breakdown, CounterReset, SlowRunning, UtilityDrop
 from tests.explain.shifts import LINE, explained
 
 FAULTS = (
@@ -74,6 +74,11 @@ def _set(path, value):
         _set(["output", 0, "readings"], []),
         _set(["evidence"], []),
         _set(["planned"], [[0, 60]]),
+        _set(["causes", 0, "oee_points"], 99.0),
+        _set(["diagnostics", "low_confidence"], True),
+        _set(["diagnostics", "model_error_share"], 0.5),
+        _set(["diagnostics", "warnings"], ["made up"]),
+        _set(["outcomes"], None),
     ],
 )
 def test_a_changed_claim_is_found(certificate, change):
@@ -131,3 +136,37 @@ def test_plant_and_engine_do_not_know_each_other():
         assert not {n for n in _imports(file) if n.startswith("oee_monitor.explain")}, file.name
     for file in (SOURCE / "explain").glob("*.py"):
         assert not {n for n in _imports(file) if n.startswith("oee_monitor.plant")}, file.name
+
+
+def test_shares_cannot_be_swapped_by_dropping_the_table(certificate):
+    forged = copy.deepcopy(certificate)
+    a, b = forged["causes"][:2]
+    for field in ("parts", "alone", "oee_points"):
+        a[field], b[field] = b[field], a[field]
+    forged["outcomes"] = None
+    assert verify(forged) == ["the table of outcomes is missing, so no share is proven"]
+
+
+def test_many_causes_leave_the_shares_unchecked_and_say_so(tmp_path, capsys):
+    """Above ten causes there is no table. The certificate holds, but the output names the gap."""
+    machines = ("filler", "capper", "labeller", "packer")
+    faults = [Breakdown(machines[n % 4], 400 + 560 * n, 200, 50 + n) for n in range(11)]
+    certificate = json.loads(json.dumps(build_certificate(explained(*faults))))
+    assert certificate["outcomes"] is None
+    assert verify(certificate) == []
+    file = tmp_path / "c.json"
+    file.write_text(json.dumps(certificate))
+    assert main([str(file)]) == 0
+    assert "only the sum was checked" in capsys.readouterr().out
+
+
+def test_a_slow_machine_needs_a_reading_of_its_own():
+    result = explained(SlowRunning("labeller", 1500, 6000, 1.4))
+    forged = json.loads(json.dumps(build_certificate(result)))
+    assert verify(forged) == []
+    assert any("measured speed" in p for p in unchecked(forged, samples=True))
+    slow = next(c for c in forged["causes"] if c["kind"] == "slow")
+    slow["machine"] = "filler"
+    for e in slow["episodes"]:
+        e["machine"] = "filler"
+    assert any("no reading of filler" in p for p in verify(forged))

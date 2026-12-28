@@ -109,7 +109,7 @@ See [explain/README.md](explain/README.md) for how to use these and read the res
 |---|---|---|
 | POST | `/lines/{line_id}/conditions` | Name a signal that several machines depend on: `signal`, `low` and/or `high`, `affects`, optional `fault_codes` |
 | GET | `/lines/{line_id}/conditions` | List the conditions of a line |
-| POST | `/lines/{line_id}/samples` | Store up to 10,000 raw samples: `signal`, `ts`, `value`. Known samples are skipped |
+| POST | `/lines/{line_id}/samples` | Store up to 10,000 raw samples: `signal`, `ts`, `value`. Known samples are skipped. Send them oldest first: later ones for an earlier time do not reach the state and count events |
 | GET | `/lines/{line_id}/samples.csv` | The samples behind an explanation of the same period |
 | GET | `/lines/{line_id}/explanation` | What the line lost and why |
 | GET | `/lines/{line_id}/explanation/certificate` | The same with its evidence, for `oee_monitor.explain.verify` |

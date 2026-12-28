@@ -44,6 +44,9 @@ curl -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
   -d '{"signal": "air_pressure", "low": 5.0, "affects": ["filler", "capper"]}'
 ```
 
+Send samples oldest first. Older ones that arrive later still change the explanation, but the state and
+count events behind `/oee` are derived only once and miss them.
+
 Signals arrive in one of two ways: post them to `/lines/{id}/samples`, or let
 `python -m oee_monitor.gateway_sync` copy them from the telemetry gateway. A gateway device is matched
 by its name: `<line>.<machine>`, or just `<machine>` if only one line has a machine of that name.
@@ -84,9 +87,14 @@ PYTHONPATH=src python -m oee_monitor.explain.verify certificate.json samples.csv
 ```
 
 The verifier uses only the standard library and imports nothing from the engine. It works out good parts
-and OEE from the cited counter readings, computes every share again from the table of outcomes, checks
-that each stop is shown by a reading, and compares the evidence with the recorded samples. If one sample
-was changed, added or removed, it fails. It does not prove that the line model is right.
+and OEE from the cited counter readings, checks the sums and the confidence, checks that each stop is
+shown by a reading, and compares the evidence with the recorded samples. If one sample was changed, added
+or removed, it fails.
+
+With up to 10 causes it also computes every share again from the table of outcomes. With more causes that
+table would be too large and is left out, so only the sum of the shares is checked. The verifier never
+checks that the line model is right, or how a slow or scrap episode was measured. It prints what it did
+not check.
 
 ## Limits
 
