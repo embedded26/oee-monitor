@@ -35,6 +35,8 @@ flowchart LR
 A real deployment receives state and count events from an edge gateway (for
 example this portfolio's `industrial-telemetry-gateway`, translating Modbus
 registers into these events) or directly from a line-side PLC/HMI script.
+With `gateway_sync`, the raw signals of that gateway are copied as well, and the
+events are derived from them.
 This project never talks to a PLC itself -- it only ingests the two event
 streams and computes from them, which keeps it independent of any specific
 field-bus technology.
@@ -55,7 +57,7 @@ flowchart TB
 | `api` | Ingestion, master data, OEE/downtime/reliability/findings queries, Alembic migrations on startup | Horizontally (stateless) |
 | `db` | Events, master data and shift calendar storage | Vertically; read replicas for reporting |
 
-There is no separate worker process: every calculation in this service is a
+The API has no background work: every calculation in this service is a
 pure, on-demand read-time aggregation over immutable event rows (see
 [low-level-design.md](low-level-design.md)), so there is nothing to run on a
 timer except the optional findings evaluation, which is itself just another
@@ -125,7 +127,10 @@ sequenceDiagram
   break or maintenance window reduces Planned Production Time regardless of
   what a machine happens to report during it; see
   [ADR-0002](adr/0002-explicit-planned-time-calendar.md).
-- **No separate worker process.** Unlike the sibling
+- **A loss can be explained.** A line model is rebuilt from raw signals and
+  replayed without each set of causes. See [explain/design.md](explain/design.md).
+- **No worker inside the API.** An optional program copies signals from the
+  gateway; see [ADR-0004](adr/0004-raw-signals-and-gateway-sync.md). Unlike the sibling
   `industrial-telemetry-gateway`, there is no continuous polling loop to
   isolate; see [ADR-0003](adr/0003-no-separate-worker-process.md).
 

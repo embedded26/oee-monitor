@@ -41,6 +41,10 @@ PLC/SCADA dependency required to run or demo it.
    changeovers, varying quality) and prints a human-readable OEE report, so
    the formulas can be exercised and sanity-checked end to end.
 
+9. **Explanation** -- split the lost output of a line between its causes, trace each number to the PLC
+   readings behind it, and let a separate program check the result (see
+   [explain/README.md](explain/README.md)).
+
 ## Non-functional requirements
 
 - **Correctness over cleverness.** OEE math is the product's entire value;
@@ -62,9 +66,9 @@ PLC/SCADA dependency required to run or demo it.
 ## Out of scope
 
 - Real-time PLC/SCADA/OPC-UA connectivity (left to an edge gateway such as
-  this portfolio's `industrial-telemetry-gateway`, which could publish into
-  this service's ingestion API).
-- A rendered dashboard UI (the API is designed to be dashboard-agnostic;
+  this portfolio's `industrial-telemetry-gateway`, from which an optional sync
+  copies the signals).
+- A full dashboard UI, apart from the page that replays an explanation (the API is designed to be dashboard-agnostic;
   Grafana or a custom frontend can consume it).
 - Multi-tenant authentication/authorization (a single shared API key is used,
   matching the other services in this portfolio; see

@@ -1,6 +1,7 @@
 # Explaining a loss of OEE: design
 
-Status: written before the code. Where the measurements changed a decision, the section says so.
+Status: written before the code. [What the measurements changed](#what-the-measurements-changed) lists
+where the code now differs from the first plan. Results are in [results.md](results.md).
 
 ## The question
 
@@ -29,6 +30,7 @@ number to the PLC samples it rests on.
 | [Gram, Sai, Bauernhansl 2024](https://arxiv.org/abs/2407.21503) | Ensemble of learned models scores PLC signals | Correlation; no material flow |
 | [Counterfactual Shapley value, 2022](https://arxiv.org/abs/2208.08399) | Shares a metric change between inputs | General method, not applied to line flow |
 | [WO2008116282A1](https://patents.google.com/patent/WO2008116282A1/en) | Separates starved and blocked time from a station's own losses | Historical measure, no "what if" found in the part that was read |
+| [Modeling the Root Causes of Production Line Stoppages by Leveraging Downtime History and Buffer Dynamics](https://link.springer.com/chapter/10.1007/978-3-032-21654-0_4) | By its title the closest work: stoppage causes from downtime history and buffers | Behind a paywall and **not read**, so it may cover part of this |
 | [Data lineage for industrial KPIs](https://www.isa.org/web/acom/article/data-lineage-challenge-what-to-do-about-it) | Argues that KPIs need lineage | No recomputation from the lineage |
 
 Each ingredient is known: opportunity windows, Shapley values, fluid line models, lineage. **What this
@@ -41,7 +43,8 @@ review, so "we found no open implementation of this combination" is the stronges
 
 Per machine: `state` (PackML state number), `fault_code`, `good_total`, `reject_total`, `heartbeat`.
 Per line, optionally: condition signals such as compressed air pressure, with limits and the machines
-that depend on them. Fixed data: machine order, ideal cycle times, buffer capacities, shift calendar.
+that depend on them. Fixed data: machine order, ideal cycle times, buffer sizes, travel times between
+machines, shift calendar.
 
 A PLC normally reports only that it is *waiting*, not for which neighbour. It is not assumed to know.
 
@@ -110,6 +113,20 @@ running the *plant* again with the same random numbers and without that fault.
 
 ## Limits known in advance
 
-Serial lines only: no parallel machines, rework loops or product mix. Buffer capacities must be
-configured. Two causes that always occur together cannot be told apart from data. Silences shorter
-than the liveness limit are not noticed.
+Serial lines only: no parallel machines, rework loops or product mix. Two causes that always occur
+together cannot be told apart from data. Silences shorter than the liveness limit are not noticed. The
+verifier checks the arithmetic, the evidence and that no reading of the output was left out. It does
+not check that the twin is a good model of the line; the stated model error does.
+
+## What the measurements changed
+
+| First plan | What happened | Now |
+|---|---|---|
+| Buffer sizes are configured | With sizes 20 % off, polling at 2.5 s and conveyors, 25 of 64 test shifts blamed something harmless | A record that shows a buffer both empty and full shows its size too, and that size is used |
+| Counters of two machines are compared directly | They are read at different moments, so the stock seemed to leave the buffer | The usual lag is measured per machine and allowed for |
+| Parts reach the next machine at once | Conveyor time looked like missing material | `travel_s` per machine |
+| A wait that no neighbour explains is the machine's own fault | A stock that is off by two parts turned a victim into a culprit | If the neighbour on that side stood still, it is the likelier reason |
+| The stock at the start is the middle of its range | Wrong whenever the stock hardly moves | The machine that began to wait first tells an empty buffer from a full one |
+| Running 7 % below the ideal cycle time is slow running | An ideal cycle time set too low gives the same picture, all day | If the machine never was faster, the setting is questioned (`pace`) |
+| Shapley values are needed to find the main cause | Removing one cause at a time finds it as often | The split is kept for the **size** of a loss when causes overlap |
+| A counter that jumps ahead counted parts | Linking two lines by mistake gave 3 billion parts | A jump the machine cannot make is unknown, not production |

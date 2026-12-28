@@ -1,6 +1,6 @@
 # ADR-0003: No separate worker process
 
-- Status: Accepted
+- Status: Accepted, updated by [ADR-0004](0004-raw-signals-and-gateway-sync.md)
 - Date: 2026-12-01
 
 ## Context

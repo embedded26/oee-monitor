@@ -32,9 +32,15 @@ formulas that are actually unit-tested against hand-computed numbers.
   from breakdown intervals.
 - Runs a **rolling-window threshold rule engine** that raises and resolves
   "findings" (e.g. "Availability below 70% over the last 8 hours").
+- **Explains a loss of OEE**: rebuilds the material flow of a line from PLC
+  counters, splits the lost parts between the causes, traces each number to the
+  readings behind it and replays the shift ([how](docs/explain/README.md),
+  [measured results](docs/explain/results.md)).
 - Ships a **full-day simulator** that generates a realistic day across three
   machines (shifts, changeovers, breakdowns, scrap) and prints a
   human-readable OEE report, so the math can be exercised with no hardware.
+
+![A shift replayed: what each machine did, and what the line lost to which cause](docs/images/explain.png)
 
 ```mermaid
 flowchart LR
@@ -54,6 +60,7 @@ git clone https://github.com/embedded26/oee-monitor.git
 cd oee-monitor
 ./entry.sh up        # generates .env with random secrets, builds and starts everything
 ./entry.sh seed      # registers a demo line, 3 machines, a 3-shift calendar and thresholds
+./entry.sh demo      # simulates a shift with faults, explains it and prints a link to the replay
 ./entry.sh simulate  # (local, SQLite) generates a full simulated day and prints an OEE report
 ```
 
@@ -67,6 +74,8 @@ API docs: http://localhost:8004/docs (use `API_KEY` from `.env` with
 | `setup` | Create `.env` and a local virtualenv |
 | `up` / `down` / `restart` / `ps` / `logs` | Manage the Docker stack |
 | `seed` | Register a demo line, machines, shift calendar and thresholds |
+| `demo` | Simulate a shift with faults and explain the loss |
+| `factory` | Run a live simulated line behind the telemetry gateway |
 | `simulate` | Run a full-day simulation locally and print an OEE report |
 | `health` | Call the health endpoints |
 | `dev` | Run the API locally with SQLite and auto-reload |
@@ -79,10 +88,12 @@ API docs: http://localhost:8004/docs (use `API_KEY` from `.env` with
 ├── src/oee_monitor/         Application code (API, services, DB models)
 ├── migrations/              Alembic database migrations
 ├── tests/                   Unit and integration tests
+├── benchmarks/              Accuracy of the explanations
 ├── docs/                    Architecture, design, API, operations docs
 ├── docker/                  Container entrypoint
 ├── scripts/                 Demo seeding
 ├── docker-compose.yml       db, api
+├── docker-compose.factory.yml  Live line and telemetry gateway
 ├── Dockerfile               Multi-stage, non-root image with health check
 └── entry.sh                 Single entry point for all workflows
 ```
