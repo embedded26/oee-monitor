@@ -4,7 +4,8 @@ Base URL: `http://localhost:8004` (default; see `.env` → `API_PORT`).
 Every endpoint except `/health/*` requires the header `X-API-Key: <key>`.
 Interactive docs: `GET /docs` (Swagger UI), `GET /redoc`.
 
-All timestamps are ISO 8601, accepted and returned in UTC. All ratios
+All timestamps are ISO 8601. Any offset is accepted and converted to UTC, which is also
+how responses are returned. Shift and break times are UTC. All ratios
 (Availability, Performance, Quality, OEE) are floats in `[0.0, 1.0]`.
 
 ## Health
@@ -73,6 +74,10 @@ curl -s -H "X-API-Key: $API_KEY" -X POST "$API_URL/machines/1/count-events" \
 | GET | `/oee/machines/{machine_id}` | OEE for one machine. Query params: either `day=YYYY-MM-DD`, or both `start` and `end` (ISO 8601) |
 | GET | `/oee/lines/{line_id}` | OEE rolled up across every enabled machine on a line, same query params |
 
+A period is cut off at the current time, because the last reported state would otherwise
+be extended into hours that have not happened. `period_end` in the response is the end that
+was used. The same applies to the downtime and reliability endpoints.
+
 Response (`OeeResult`):
 
 ```json
@@ -80,11 +85,14 @@ Response (`OeeResult`):
   "scope": "machine", "scope_id": 1,
   "period_start": "2026-11-02T00:00:00Z", "period_end": "2026-11-03T00:00:00Z",
   "planned_time_s": 81000.0, "run_time_s": 77112.0, "down_time_s": 3888.0,
-  "good_count": 17951, "reject_count": 335, "total_count": 18286,
+  "good_count": 17951, "reject_count": 335, "total_count": 18286, "unplanned_count": 0,
   "ideal_cycle_time_s": 4.0,
   "availability": 0.952, "performance": 0.949, "quality": 0.982, "oee": 0.886
 }
 ```
+
+The counts cover parts made in planned time. `unplanned_count` is the number of parts made
+outside it, such as in overtime; they do not affect the ratios.
 
 ## Downtime and reliability
 

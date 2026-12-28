@@ -1,4 +1,6 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
 
 
 def test_health(client):
@@ -166,3 +168,69 @@ def test_shift_pattern_and_planned_window_crud(client):
     assert len(r.json()) == 1
     r = client.get(f"/lines/{line_id}/planned-windows")
     assert len(r.json()) == 1
+
+
+def _running_machine(client, since):
+    line_id = client.post("/lines", json={"name": "line-t"}).json()["id"]
+    machine = {"name": "m1", "ideal_cycle_time_s": 1.0}
+    machine_id = client.post(f"/lines/{line_id}/machines", json=machine).json()["id"]
+    event = {"state": "RUNNING", "ts": since.isoformat()}
+    assert client.post(f"/machines/{machine_id}/state-events", json=event).status_code == 201
+    return line_id, machine_id
+
+
+@pytest.mark.parametrize("offset_hours", [0, 5.5])
+def test_one_off_maintenance_window(client, offset_hours):
+    start = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
+    line_id, machine_id = _running_machine(client, start)
+    zone = timezone(timedelta(hours=offset_hours))
+    window = {
+        "kind": "maintenance",
+        "label": "lubrication",
+        "recurrence": "once",
+        "start_at": (start + timedelta(hours=1)).astimezone(zone).isoformat(),
+        "end_at": (start + timedelta(hours=2)).astimezone(zone).isoformat(),
+    }
+    assert client.post(f"/lines/{line_id}/planned-windows", json=window).status_code == 201
+
+    period = {"start": start.isoformat(), "end": (start + timedelta(hours=4)).isoformat()}
+    r = client.get(f"/oee/machines/{machine_id}", params=period)
+    assert r.status_code == 200, r.text
+    assert r.json()["planned_time_s"] == 3 * 3600
+
+
+def test_shift_times_are_utc_whatever_offset_the_query_uses(client):
+    start = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
+    line_id, machine_id = _running_machine(client, start)
+    shift = {"name": "A", "start_time": "06:00:00", "end_time": "14:00:00"}
+    client.post(f"/lines/{line_id}/shift-patterns", json=shift)
+    ist = timezone(timedelta(hours=5.5))
+    period = {
+        "start": start.astimezone(ist).isoformat(),
+        "end": (start + timedelta(hours=10)).astimezone(ist).isoformat(),
+    }
+    body = client.get(f"/oee/machines/{machine_id}", params=period).json()
+    assert body["planned_time_s"] == 4 * 3600  # 06:00 to 10:00 UTC
+
+
+def test_hours_that_have_not_happened_are_not_counted(client):
+    now = datetime.now(UTC)
+    _, machine_id = _running_machine(client, now - timedelta(hours=1))
+    period = {
+        "start": (now - timedelta(hours=1)).isoformat(),
+        "end": (now + timedelta(hours=9)).isoformat(),
+    }
+    body = client.get(f"/oee/machines/{machine_id}", params=period).json()
+    assert body["run_time_s"] == pytest.approx(3600, abs=5)
+    assert body["planned_time_s"] == pytest.approx(3600, abs=5)
+    assert datetime.fromisoformat(body["period_end"]) < now + timedelta(minutes=1)
+
+    path = f"/reliability/machines/{machine_id}/mtbf-mttr"
+    assert client.get(path, params=period).json()["total_uptime_s"] == pytest.approx(3600, abs=5)
+
+    future = {
+        "start": (now + timedelta(hours=1)).isoformat(),
+        "end": (now + timedelta(hours=2)).isoformat(),
+    }
+    body = client.get(f"/oee/machines/{machine_id}", params=future).json()
+    assert (body["planned_time_s"], body["run_time_s"], body["oee"]) == (0, 0, 0)

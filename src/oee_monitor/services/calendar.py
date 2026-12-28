@@ -15,6 +15,7 @@ from datetime import datetime, time, timedelta
 from sqlalchemy.orm import Session
 
 from oee_monitor.db.models import Line
+from oee_monitor.timeutil import as_utc
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,7 @@ def planned_window_intervals(line: Line, start: datetime, end: datetime) -> list
                 out.extend(_daily_occurrences(start, end, weekdays, w.start_time, w.end_time))
         else:
             if w.start_at is not None and w.end_at is not None:
-                iv = _clip(Interval(w.start_at, w.end_at), start, end)
+                iv = _clip(Interval(as_utc(w.start_at), as_utc(w.end_at)), start, end)
                 if iv is not None:
                     out.append(iv)
     return _merge(out)

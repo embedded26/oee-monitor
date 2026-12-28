@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from oee_monitor.api.deps import DbSession
+from oee_monitor.api.period import elapsed_period
 from oee_monitor.db.models import Line, Machine
 from oee_monitor.schemas import OeeResult
 from oee_monitor.services.oee import compute_line_oee, compute_machine_oee
@@ -19,18 +20,11 @@ def _resolve_period(
     if day is not None:
         start = datetime.combine(day, time.min, tzinfo=UTC)
         end = start + timedelta(days=1)
-        return start, end
     if start is None or end is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "provide either 'day' or both 'start' and 'end'"
         )
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=UTC)
-    if end.tzinfo is None:
-        end = end.replace(tzinfo=UTC)
-    if end <= start:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "end must be after start")
-    return start, end
+    return elapsed_period(start, end)
 
 
 @router.get("/machines/{machine_id}", response_model=OeeResult)
