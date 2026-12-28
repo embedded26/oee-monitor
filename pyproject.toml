@@ -1,6 +1,6 @@
 [project]
 name = "oee-monitor"
-version = "1.0.0"
+version = "0.1.0"
 description = "OEE (Overall Equipment Effectiveness) monitor for manufacturing lines: availability, performance and quality from machine state and part-count events"
 readme = "README.md"
 requires-python = ">=3.11"
