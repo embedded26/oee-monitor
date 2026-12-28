@@ -9,8 +9,8 @@ Three methods see the same samples:
 - split:  the twin with the Shapley split, which is what the service uses
 
 With --stress the engine gets a line that differs from its assumptions: configured values that are
-wrong by a few percent, slow and lossy polling, travel time between machines, and short jams on every
-machine that carry no code.
+wrong by a few percent, slow and lossy polling, travel time between machines, and short jams on
+every machine that carry no code.
 
 Seeds below 10000 were used during development. Published results use seeds from 10000 on.
 """

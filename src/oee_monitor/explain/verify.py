@@ -1,7 +1,7 @@
 """Checks a certificate without the engine that wrote it.
 
-Only the standard library is used and nothing is imported from this package, so an error in the engine
-cannot hide itself here. Run it as a program:
+Only the standard library is used and nothing is imported from this package, so an error in the
+engine cannot hide itself here. Run it as a program:
 
     python -m oee_monitor.explain.verify certificate.json [samples.csv]
 

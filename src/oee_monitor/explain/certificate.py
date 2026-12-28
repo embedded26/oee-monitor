@@ -1,8 +1,8 @@
 """Writes an explanation down so that somebody else can check it.
 
-A certificate is plain JSON. It names every claim, the samples each claim rests on, and the output of
-the line for every set of removed causes. :mod:`oee_monitor.explain.verify` checks it without using
-any code of the engine.
+A certificate is plain JSON. It names every claim, the samples each claim rests on, and the output
+of the line for every set of removed causes. :mod:`oee_monitor.explain.verify` checks it without
+using any code of the engine.
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ def build_certificate(result: Explanation) -> dict[str, Any]:
 
 
 def _output_readings(result: Explanation, planned: Interval) -> list[Sample]:
-    """The first and last reading of the final counter, and both sides of every fall of its value."""
+    """First and last reading of the final counter, and both sides of every fall of its value."""
     counter = result.shift.good[-1]
     inside = [s for s in counter.steps if planned.start < s.after.ts <= planned.end]
     if not inside:

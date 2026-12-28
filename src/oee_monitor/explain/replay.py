@@ -1,4 +1,4 @@
-"""Answers questions about any moment of the shift: what was each machine doing, and because of what?"""
+"""Answers questions about any moment of a shift: what did each machine do, and because of what?"""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def _origin(shift: Observed, i: int, waiting: Segment) -> Segment:
 
 
 def _cause_of(result: Explanation, s: Segment) -> str | None:
-    """The cause with an episode on this machine that covers most of the segment, if there is one."""
+    """The cause with an episode on this machine that covers most of the segment, if any."""
     name = result.shift.spec.machines[s.machine].name
     best, key = 0.0, None
     for a in result.causes:

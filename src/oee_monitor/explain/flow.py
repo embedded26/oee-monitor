@@ -1,9 +1,10 @@
 """Rebuilds the number of parts between machines from their counters.
 
-No level sensor is needed. The stock between two machines changes by what the first one delivers minus
-what the second one takes. Only the stock at the start is unknown, and it is confined by the fact
-that a buffer can hold neither fewer than zero parts nor more than its size. If the record shows the
-buffer both empty and full, it shows the size of the buffer as well, and a wrong setting is corrected.
+No level sensor is needed. The stock between two machines changes by what the first one delivers
+minus what the second one takes. Only the stock at the start is unknown, and it is confined by the
+fact that a buffer can hold neither fewer than zero parts nor more than its size. If the record
+shows the buffer both empty and full, it shows the size of the buffer as well, and a wrong setting
+is corrected.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from oee_monitor.explain.timeline import Activity, Segment
 
 _LONG = 0.1  # share of the time
 _MARGIN_S = 3.0
+_MAX_STEPS = 28_800  # eight hours in seconds
 _CERTAIN_S = 60  # steps at an end of the buffer before its size is taken from the counters
 
 
@@ -29,6 +31,8 @@ class Flow:
     good: np.ndarray
     stock: np.ndarray  # parts after machine i, including the one inside machine i+1
     ready: np.ndarray  # the same without the parts that still travel to machine i+1
+    below: np.ndarray  # by how much the true stock may be lower than `stock` [buffer, time]
+    above: np.ndarray  # and by how much it may be higher
     capacity: np.ndarray  # as observed, where the counters show it, or else as configured
     skew: np.ndarray  # by how many parts the counters of two machines can disagree
     waiting: np.ndarray  # does the machine report that it waits? [machine, time]
@@ -41,17 +45,21 @@ class Flow:
         a = min(a, len(self.grid) - 1)  # never empty, so that a mean over it is defined
         return slice(a, max(b, a + 1))
 
-    def starved(self, i: int) -> np.ndarray:
-        """Per time step: is there nothing for machine ``i`` to take?"""
-        return self.ready[i - 1] <= self._tolerance(i - 1)
+    def starved(self, i: int, possibly: bool = False) -> np.ndarray:
+        """Per time step: is there nothing for machine ``i`` to take?
 
-    def blocked(self, i: int) -> np.ndarray:
+        With ``possibly``, the lowest stock that the counters allow is used.
+        """
+        ready = self.ready[i - 1] - (self.below[i - 1] if possibly else 0)
+        return ready <= self._tolerance(i - 1)
+
+    def blocked(self, i: int, possibly: bool = False) -> np.ndarray:
         """Per time step: is there no room behind machine ``i``?"""
+        stock = self.stock[i] + (self.above[i] if possibly else 0)
         if self.capacity[i] < 3:
-            return self.stock[i] >= self.capacity[i]
+            return stock >= self.capacity[i]
         # The place inside the next machine is empty if that machine waits for another reason.
-        free = self.capacity[i] - self.stock[i] - self.waiting[i + 1]
-        return free <= self._tolerance(i)
+        return self.capacity[i] - stock - self.waiting[i + 1] <= self._tolerance(i)
 
     def _tolerance(self, buffer: int) -> float:
         """How close to an end counts as the end when a machine reports that it waits.
@@ -82,7 +90,10 @@ def rebuild_flow(
     reject: list[Counter],
     timelines: list[list[Segment]],
 ) -> Flow:
-    step = min(1.0, 0.5 * min(m.ideal_cycle_s for m in spec.machines))
+    # One second, or more for a period longer than a shift, but never more than half a cycle.
+    step = min(
+        max(1.0, window.seconds / _MAX_STEPS), 0.5 * min(m.ideal_cycle_s for m in spec.machines)
+    )
     steps = max(1, int(np.ceil(window.seconds / step - 1e-9)))
     step = window.seconds / steps
     grid = window.start + step * np.arange(steps)
@@ -102,6 +113,7 @@ def rebuild_flow(
     jumps = [_largest_jump(c) for c in good]
     skew = np.array([max(a, b) for a, b in zip(jumps, jumps[1:], strict=False)], dtype=float)
     stock, ready = np.zeros((len(capacity), steps)), np.zeros((len(capacity), steps))
+    below, above = np.zeros_like(stock), np.zeros_like(stock)
     initial, warnings = [], []
     for i in range(len(capacity)):
         relative = good_at[i] - done_at[i + 1]
@@ -137,6 +149,7 @@ def rebuild_flow(
             else:
                 level, low, high = capacity[i] / 2, 0.0, capacity[i]
             stock[i, span] = np.clip(relative[span] + level, 0, capacity[i])
+            below[i, span], above[i, span] = level - low, high - level
             ready[i, span] = np.clip(relative[span] - travelling[span] + level, 0, capacity[i])
             if a == window.start:
                 initial.append((level, low, high))
@@ -147,6 +160,8 @@ def rebuild_flow(
         good_at,
         stock,
         ready,
+        below,
+        above,
         capacity,
         skew,
         waiting,
@@ -165,9 +180,9 @@ def _largest_jump(counter: Counter) -> float:
 class _View:
     """One buffer in one stretch of time without a counter restart.
 
-    ``relative`` is its stock up to an unknown constant. The next machine waits when nothing is ready
-    for it, and this one when the buffer is full. A machine that is starved itself (``can_fill`` is
-    false) cannot fill the buffer behind it.
+    ``relative`` is its stock up to an unknown constant. The next machine waits when nothing is
+    ready for it, and this one when the buffer is full. A machine that is starved itself
+    (``can_fill`` is false) cannot fill the buffer behind it.
     """
 
     relative: np.ndarray

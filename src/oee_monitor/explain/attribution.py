@@ -1,8 +1,9 @@
 """Shares the lost parts between the causes with the Shapley value.
 
-Removing one cause at a time is not enough. If two machines stopped at the same time, removing either
-stop recovers nothing, and both would look harmless. The Shapley value averages what a cause adds over
-every order in which the causes could be removed. The shares always add up to the whole loss.
+Removing one cause at a time is not enough. If two machines stopped at the same time, removing
+either stop recovers nothing, and both would look harmless. The Shapley value averages what a cause
+adds over every order in which the causes could be removed. The shares always add up to the whole
+loss.
 """
 
 from __future__ import annotations

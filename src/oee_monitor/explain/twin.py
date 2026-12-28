@@ -1,8 +1,8 @@
 """A model of the line that can be replayed without some of its disturbances.
 
-The line is a fluid: machine ``i`` can process ``capability / ideal cycle`` parts per second, it needs
-stock in front and room behind, and rejected parts disappear. All combinations of causes are advanced
-together, one array element per combination, which makes an exact split affordable.
+The line is a fluid: machine ``i`` can process ``capability / ideal cycle`` parts per second, it
+needs stock in front and room behind, and rejected parts disappear. All combinations of causes are
+advanced together, one array element per combination, which makes an exact split affordable.
 """
 
 from __future__ import annotations

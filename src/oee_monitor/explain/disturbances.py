@@ -46,6 +46,15 @@ class Observed:
     def share(self, mask: np.ndarray, start: float, end: float) -> float:
         return float(mask[self.flow.slice(start, end)].mean())
 
+    def stopped(self, i: int, start: float, end: float) -> float:
+        """Share of the time in which machine ``i`` was stopped, not counting waits."""
+        still = sum(
+            max(0.0, min(s.end, end) - max(s.start, start))
+            for s in self.timelines[i]
+            if s.activity is Activity.STOP
+        )
+        return still / (end - start)
+
 
 def find_causes(shift: Observed) -> list[Cause]:
     found: dict[str, _Draft] = {}
@@ -123,6 +132,15 @@ def _find_own_waiting(shift: Observed, i: int, wait: Episode, add: Add) -> None:
         return
     if wait.seconds < MIN_SECONDS:
         return
+    # The stock is not always known for certain. If it may have been at the end of the buffer and
+    # the neighbour on that side was stopped, the neighbour is the likelier reason. A neighbour
+    # that only waits does not count, or two machines could each be excused by the other.
+    if i > 0 and shift.stopped(i - 1, wait.start, wait.end) >= 0.5:
+        if shift.share(flow.starved(i, possibly=True), wait.start, wait.end) >= 0.5:
+            return
+    if i < last and shift.stopped(i + 1, wait.start, wait.end) >= 0.5:
+        if shift.share(flow.blocked(i, possibly=True), wait.start, wait.end) >= 0.5:
+            return
     machine = shift.spec.machines[i].name
     if i == 0:
         add("supply", Kind.SUPPLY, wait, machine=machine)
@@ -137,9 +155,9 @@ def _judge_silence(
 ) -> None:
     """Counters keep counting while nobody reads them, so the parts made in a gap are known.
 
-    If the machine made what it should have, nothing was lost. If the same stop is seen on both sides
-    and no part was made, the stop went on. Otherwise production is missing for an unknown reason, and
-    the result says so.
+    If the machine made what it should have, nothing was lost. If the same stop is seen on both
+    sides and no part was made, the stop went on. Otherwise production is missing for an unknown
+    reason, and the result says so.
     """
     spec = shift.spec.machines[i]
     counted = [c.at(np.array([gap.start, gap.end])) for c in (shift.good[i], shift.reject[i])]
@@ -338,9 +356,9 @@ def excursions(ledger: Ledger, condition: ConditionSpec, window: Interval) -> li
 def _merge_shared_conditions(shift: Observed, found: dict[str, _Draft]) -> None:
     """Move episodes that a shared condition explains to one cause: the condition.
 
-    An episode is explained if the machine depends on the condition, most of the episode lies inside an
-    excursion, and it did not begin before it. A stop with a fault code already names its cause and is
-    only moved if the code is listed for the condition.
+    An episode is explained if the machine depends on the condition, most of the episode lies
+    inside an excursion, and it did not begin before it. A stop with a fault code already names its
+    cause and is only moved if the code is listed for the condition.
     """
     for condition in shift.spec.conditions:
         outside = excursions(shift.ledger, condition, shift.window)

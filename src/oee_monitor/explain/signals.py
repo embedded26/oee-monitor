@@ -14,7 +14,7 @@ _WIDTHS = (1 << 16, 1 << 32)
 
 @dataclass(frozen=True)
 class CounterStep:
-    """The counter moved from ``before`` to ``after``; between ``low`` and ``high`` parts were made."""
+    """The counter moved from ``before`` to ``after``, by ``low`` to ``high`` parts."""
 
     before: Sample
     after: Sample
@@ -56,9 +56,10 @@ def in_window(series: Series, window: Interval) -> list[Sample]:
 def decode_step(before: Sample, after: Sample, min_cycle_s: float) -> CounterStep:
     """Work out how many parts lie between two readings of a counter.
 
-    A smaller value means that the counter wrapped or that the PLC started again from zero. It wrapped
-    if that gives a number of parts the machine could have made in the time. Otherwise it restarted:
-    the new value is a lower bound, and the time since the previous reading gives the upper one.
+    A smaller value means that the counter wrapped or that the PLC started again from zero. It
+    wrapped if that gives a number of parts the machine could have made in the time. Otherwise it
+    restarted: the new value is a lower bound, and the time since the previous reading gives the
+    upper one.
     """
     delta = round(after.value) - round(before.value)
     if delta >= 0:
