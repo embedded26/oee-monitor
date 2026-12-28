@@ -22,6 +22,7 @@ _MARGIN_S = 3.0
 _MAX_STEPS = 28_800  # eight hours in seconds
 _CERTAIN_S = 60  # steps at an end of the buffer before its size is taken from the counters
 _DOUBT = 2  # parts
+_LEAD = 4  # steps by which one machine must wait before the other to be the origin
 _WAIT_WEIGHT = 30  # a step with a reported wait says more about the stock than one without
 
 
@@ -177,6 +178,13 @@ def rebuild_flow(
     )
 
 
+def _run_start(mask: np.ndarray) -> np.ndarray:
+    """For each step inside a run of true values, the step at which that run began."""
+    steps = np.arange(len(mask))
+    begins = mask & ~np.concatenate([[False], mask[:-1]])
+    return np.maximum.accumulate(np.where(begins, steps, 0))
+
+
 def _largest_jump(counter: Counter) -> float:
     """Usual upper limit of the parts between two readings, which is how late a reading can be."""
     steps = [s.high for s in counter.steps if s.high > 0]
@@ -210,13 +218,20 @@ class _View:
     def _held(self, bottom: float, top: float, weight: int = 1) -> tuple[int, int]:
         """Steps at the lowest and at the highest level that show a real end of the buffer.
 
-        A step with a reported wait counts ``weight`` times.
+        A step with a reported wait counts ``weight`` times. If both machines wait, the one that
+        began first is the origin: the buffer ran empty if it was this one, and full if it was the
+        next one.
         """
+        lead = _run_start(self.next_waits) - _run_start(self.this_waits)
+        both = self.next_waits & self.this_waits
+        not_empty, not_full = both & (lead < -_LEAD), both & (lead > _LEAD)
         ready = self.relative - self.travelling
-        at_bottom = self.valid & (ready <= bottom + self.skew)
+        at_bottom = self.valid & (ready <= bottom + self.skew) & ~not_empty
+        if bottom > self.skew:
+            at_bottom = np.zeros_like(at_bottom)  # the stock at the start rules an empty buffer out
         # A next machine that waits is empty, which leaves one place free.
         full = self.relative + self.next_waits >= top - self.skew
-        at_top = self.valid & self.can_fill & full
+        at_top = self.valid & self.can_fill & full & ~not_full
         return tuple(  # type: ignore[return-value]
             weight * int((where & waits).sum()) + (int(where.sum()) if self._long(where) else 0)
             for where, waits in ((at_bottom, self.next_waits), (at_top, self.this_waits))
@@ -233,7 +248,8 @@ class _View:
         if span > configured:
             return round(span)
         at_bottom, at_top = self._held(bottom, top)
-        if min(at_bottom, at_top) >= _CERTAIN_S and span >= 0.6 * configured >= 3:
+        apart = span > 2 * self.skew  # otherwise both ends are the same readings
+        if apart and min(at_bottom, at_top) >= _CERTAIN_S and span >= 0.6 * configured >= 3:
             return max(round(span), 1)
         return configured
 
@@ -241,13 +257,13 @@ class _View:
         """Stock at the start of the window: best, lowest and highest possible value."""
         bottom, top = self._range()
         low, high = max(0.0, -bottom), max(0.0, size - top)
-        if high - low <= 1:
-            return (low + high) / 2, min(low, high), max(low, high)
         at_bottom, at_top = self._held(bottom, top, _WAIT_WEIGHT)
+        if high - low <= 1 and max(at_bottom, at_top) < _WAIT_WEIGHT * _CERTAIN_S:
+            return (low + high) / 2, min(low, high), max(low, high)
         if at_bottom == at_top == 0:
             return (low + high) / 2, low, high
         if top - bottom <= 2 * self.skew and max(at_bottom, at_top) < _WAIT_WEIGHT * _CERTAIN_S:
             # The stock hardly moved and nobody waited long enough to say so. It is at the end to
             # which the slower side drives it.
             return (low if self.drains else high), low, high
-        return (low if at_bottom >= at_top else high), low, high
+        return (low if at_bottom >= at_top else high), min(low, high), max(low, high)
