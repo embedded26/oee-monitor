@@ -3,7 +3,9 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
+# CI sets TEST_DATABASE_URL to run the suite on PostgreSQL. The tests drop all tables, so
+# they never use DATABASE_URL from the caller's environment.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "sqlite:///./test.db")
 os.environ["API_KEY"] = "test-key-123456"
 
 from oee_monitor.config import get_settings  # noqa: E402
