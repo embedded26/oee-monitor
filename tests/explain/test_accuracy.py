@@ -1,8 +1,8 @@
 """Shifts that once got a wrong answer, and one of each kind. The benchmark measures many more."""
 
 import pytest
-
 from benchmarks.attribution import evaluate, false_blame, main_cause_found
+
 from oee_monitor.plant.scenarios import FAMILIES
 
 HARD = [
