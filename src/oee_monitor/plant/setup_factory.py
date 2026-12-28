@@ -59,10 +59,12 @@ def main() -> int:
     ensure(service, f"/lines/{line['id']}/conditions", condition)
 
     for position, m in enumerate(PLANT.machines, start=1):
-        device = ensure(gateway, "/api/v1/devices", {"name": m.name, "unit_id": position, **plc})
+        device = ensure(
+            gateway, "/api/v1/devices", {"name": f"{LINE}.{m.name}", "unit_id": position, **plc}
+        )
         for tag in MACHINE_TAGS:
             ensure(gateway, f"/api/v1/devices/{device['id']}/tags", tag)
-    utilities = {"name": "utilities", "unit_id": UTILITY_UNIT, **plc}
+    utilities = {"name": f"{LINE}.utilities", "unit_id": UTILITY_UNIT, **plc}
     device = ensure(gateway, "/api/v1/devices", utilities)
     ensure(gateway, f"/api/v1/devices/{device['id']}/tags", AIR_TAG)
     print(f"Line {LINE} has id {line['id']}.")

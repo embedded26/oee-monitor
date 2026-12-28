@@ -206,13 +206,15 @@ class _Check:
 def _parts(before: Reading, after: Reading, fastest_s: float) -> tuple[float, float]:
     """Parts between two readings of a counter: at least and at most."""
     delta = after[2] - before[2]
-    if delta >= 0:
-        return delta, delta
     possible = int((after[1] - before[1]) / fastest_s) + 2
+    plausible = 10 * possible + 100
+    if 0 <= delta <= plausible:
+        return delta, delta
     for width in _WIDTHS:
         if before[2] < width and delta + width <= possible:
             return delta + width, delta + width
-    return after[2], max(after[2], possible)
+    least = after[2] if delta < 0 and after[2] <= plausible else 0
+    return least, max(least, possible)
 
 
 def _violates(limit: dict[str, Any], value: float) -> bool:

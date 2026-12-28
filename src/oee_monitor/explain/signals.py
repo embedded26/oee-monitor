@@ -53,6 +53,11 @@ def in_window(series: Series, window: Interval) -> list[Sample]:
     return list(series.samples[first:last])
 
 
+def _plausible(possible: int) -> int:
+    """Generous, because a machine may be much faster than its configured cycle time."""
+    return 10 * possible + 100
+
+
 def decode_step(before: Sample, after: Sample, min_cycle_s: float) -> CounterStep:
     """Work out how many parts lie between two readings of a counter.
 
@@ -60,15 +65,20 @@ def decode_step(before: Sample, after: Sample, min_cycle_s: float) -> CounterSte
     wrapped if that gives a number of parts the machine could have made in the time. Otherwise it
     restarted: the new value is a lower bound, and the time since the previous reading gives the
     upper one.
+
+    Far more parts than the machine can make mean that the counter was set to another value, for
+    example with a new PLC. Then nothing is known but the upper bound.
     """
     delta = round(after.value) - round(before.value)
-    if delta >= 0:
-        return CounterStep(before, after, delta, delta)
     possible = int((after.ts - before.ts) / min_cycle_s) + 2
+    if 0 <= delta <= _plausible(possible):
+        return CounterStep(before, after, delta, delta)
     for width in _WIDTHS:
         if before.value < width and delta + width <= possible:
             return CounterStep(before, after, delta + width, delta + width)
-    low = round(after.value)
+    low = round(after.value) if delta < 0 else 0
+    if low > _plausible(possible):
+        low = 0
     return CounterStep(before, after, low, max(low, possible))
 
 
@@ -81,7 +91,7 @@ def decode_counter(series: Series, window: Interval, ideal_cycle_s: float) -> Co
     totals = np.concatenate([[0], np.cumsum([s.low for s in steps])]) if samples else np.zeros(1)
     if not samples:
         times = np.array([window.start])
-    restarts = tuple(s.after.ts for s in steps if s.after.value < s.before.value and s.high > s.low)
+    restarts = tuple(s.after.ts for s in steps if s.high > s.low)
     return Counter(times, totals.astype(float), tuple(steps), restarts)
 
 

@@ -6,9 +6,10 @@ The gateway stores every value it reads from the PLCs. This program reads that h
 again and stores what is new. It keeps no position of its own: it continues from the newest sample
 in the database, so it can be stopped, restarted or run twice without losing or doubling anything.
 
-A device of the gateway belongs to the machine with the same name, and its tags must be named like
-the signals: ``state``, ``fault_code``, ``good_total``, ``reject_total`` and ``heartbeat``. A tag
-that is named like a condition of the line is used for that condition, whatever its device.
+A device of the gateway belongs to the machine named in it, as ``line.machine``. The machine name
+alone is enough if only one line has such a machine. The tags must be named like the signals:
+``state``, ``fault_code``, ``good_total``, ``reject_total`` and ``heartbeat``. A tag that is named
+like a condition of the line is used for that condition, unless its device names another line.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -46,14 +47,14 @@ LIMIT = 10_000  # most rows the gateway returns at once
 FIRST_SPAN = timedelta(hours=24)  # how far to look back for a signal that is new here
 
 Fetch = Callable[[str, dict[str, str]], Any]
+Tag = tuple[str, str, int]  # device, tag, id
 
 
 class Gateway:
     def __init__(self, fetch: Fetch) -> None:
         self._fetch = fetch
 
-    def tags(self) -> list[tuple[str, str, int]]:
-        """(device, tag, id) of every tag."""
+    def tags(self) -> list[Tag]:
         found = []
         for device in self._fetch("/api/v1/devices", {}):
             for tag in self._fetch(f"/api/v1/devices/{device['id']}/tags", {}):
@@ -94,22 +95,37 @@ def http_fetch(base_url: str, api_key: str, timeout_s: float = 10.0) -> Fetch:
     return fetch
 
 
-def match_tags(line: Line, tags: list[tuple[str, str, int]]) -> dict[str, int]:
+def match_tags(line: Line, lines: Sequence[Line], tags: list[Tag]) -> dict[str, int]:
     """Signal name -> tag id, for the signals of this line that the gateway has."""
-    machines = {m.name for m in line.machines}
+    others = [other for other in lines if other.id != line.id]
+    shared = {m.name for other in others for m in other.machines}
+    # Device name -> machine name. A name that several lines use says nothing about the line.
+    machines = {m.name: m.name for m in line.machines if m.name not in shared}
+    machines |= {f"{line.name}.{m.name}": m.name for m in line.machines}
     conditions = {c.signal for c in line.conditions}
     matched = {}
     for device, tag, tag_id in tags:
         if device in machines and tag in MACHINE_SIGNALS:
-            matched[f"{device}.{tag}"] = tag_id
-        elif tag in conditions:
+            matched[f"{machines[device]}.{tag}"] = tag_id
+        elif tag in conditions and not any(device.startswith(f"{o.name}.") for o in others):
             matched[tag] = tag_id
     return matched
 
 
-def sync_line(db: Session, line: Line, gateway: Gateway, now: datetime) -> int:
-    """Copy what is new for one line and return the number of stored samples."""
-    until = now - SETTLE
+def sync(db: Session, gateway: Gateway, now: datetime) -> int:
+    """Copy what is new for every line and return the number of stored samples."""
+    lines = db.scalars(select(Line)).all()
+    tags = gateway.tags()
+    stored = 0
+    for line in lines:
+        if matched := match_tags(line, lines, tags):
+            stored += _sync_line(db, line, matched, gateway, now - SETTLE)
+    return stored
+
+
+def _sync_line(
+    db: Session, line: Line, tags: dict[str, int], gateway: Gateway, until: datetime
+) -> int:
     newest = dict(
         db.execute(
             select(SignalSample.signal, func.max(SignalSample.ts))
@@ -120,11 +136,12 @@ def sync_line(db: Session, line: Line, gateway: Gateway, now: datetime) -> int:
         .all()
     )
     rows = []
-    for name, tag_id in match_tags(line, gateway.tags()).items():
+    for name, tag_id in tags.items():
         start = as_utc(newest[name]) - OVERLAP if name in newest else until - FIRST_SPAN
         rows += [(name, ts, value) for ts, value in gateway.history(tag_id, start, until)]
     stored = store_samples(db, line, rows) if rows else 0
-    project_events(db, line, {m.name: until for m in line.machines})
+    connected = {name.rpartition(".")[0] for name in tags}
+    project_events(db, line, {m.name: until for m in line.machines if m.name in connected})
     db.commit()
     return stored
 
@@ -139,9 +156,8 @@ def run(stop: threading.Event) -> None:
         started = time.monotonic()
         try:
             with session_factory()() as db:
-                for line in db.scalars(select(Line)).all():
-                    stored = sync_line(db, line, gateway, datetime.now(UTC))
-                    log.debug("synced", extra=log_extra(line=line.name, stored=stored))
+                stored = sync(db, gateway, datetime.now(UTC))
+            log.debug("synced", extra=log_extra(stored=stored))
             if failing:
                 log.info("gateway is reachable again")
             failing = False
