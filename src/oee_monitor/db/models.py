@@ -15,6 +15,7 @@ rolling-window alerting rules evaluated by the findings engine, which writes
 from datetime import UTC, datetime, time
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Float,
@@ -64,6 +65,9 @@ class Line(Base):
     planned_windows: Mapped[list["PlannedWindow"]] = relationship(
         back_populates="line", cascade="all, delete-orphan"
     )
+    conditions: Mapped[list["LineCondition"]] = relationship(
+        back_populates="line", cascade="all, delete-orphan", order_by="LineCondition.signal"
+    )
 
 
 class Machine(Base):
@@ -78,6 +82,14 @@ class Machine(Base):
     ideal_cycle_time_s: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    # Place in the material flow, starting at 1. Without one the machine is not part of the flow and
+    # losses cannot be explained for it.
+    position: Mapped[int | None] = mapped_column(Integer)
+    buffer_after: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    travel_s: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # State and count events were derived from the signals up to this time.
+    projected_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     line: Mapped[Line] = relationship(back_populates="machines")
     state_events: Mapped[list["StateEvent"]] = relationship(
@@ -175,6 +187,38 @@ class PlannedWindow(Base):
     end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     line: Mapped[Line] = relationship(back_populates="planned_windows")
+
+
+class LineCondition(Base):
+    """A shared condition with limits, such as compressed air pressure, and the machines that depend
+    on it. Used to recognise one cause behind losses on several machines."""
+
+    __tablename__ = "line_conditions"
+    __table_args__ = (UniqueConstraint("line_id", "signal", name="uq_condition_line_signal"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("lines.id", ondelete="CASCADE"))
+    signal: Mapped[str] = mapped_column(String(64), nullable=False)
+    low: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    affects: Mapped[list[str]] = mapped_column(JSON, nullable=False)  # machine names
+    fault_codes: Mapped[list[int]] = mapped_column(JSON, default=list, nullable=False)
+
+    line: Mapped[Line] = relationship(back_populates="conditions")
+
+
+class SignalSample(Base):
+    """One raw value from a PLC, stored when it changed. ``signal`` is ``<machine>.<name>``, or the
+    name of a line condition. Rows are never updated, so an explanation can cite them."""
+
+    __tablename__ = "signal_samples"
+    __table_args__ = (UniqueConstraint("line_id", "signal", "ts", name="uq_sample_signal_ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("lines.id", ondelete="CASCADE"))
+    signal: Mapped[str] = mapped_column(String(128), nullable=False)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class ThresholdRule(Base):

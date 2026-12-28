@@ -119,8 +119,9 @@ def _find_stops_and_waits(shift: Observed, i: int, add: Add) -> None:
             elif segment.activity is Activity.WAIT:
                 _find_own_waiting(shift, i, stopped, add)
             elif segment.activity is Activity.UNOBSERVED:
-                around = timeline[n - 1] if n else None, (timeline[n + 1 : n + 2] or [None])[0]
-                _judge_silence(shift, i, part, around, add)
+                before = timeline[n - 1] if n else None
+                after = timeline[n + 1] if n + 1 < len(timeline) else None
+                _judge_silence(shift, i, part, (before, after), add)
 
 
 def _find_own_waiting(shift: Observed, i: int, wait: Episode, add: Add) -> None:
@@ -307,8 +308,8 @@ def _find_scrap(shift: Observed, i: int, add: Add) -> None:
     rejected_at = np.zeros(int(total) + 1)
     steps = np.diff(reject.totals)
     for t, count in zip(reject.times[1:][steps > 0], steps[steps > 0], strict=True):
-        end = int(good.at(t) + reject.at(t))
-        rejected_at[max(0, end - int(count)) : end] = 1
+        made = int(good.at(t) + reject.at(t))
+        rejected_at[max(0, made - int(count)) : made] = 1
     flags = rejected_at[: int(total)]
     share = float(flags.mean())
     pieces = split_by_mean(flags, max(share * (1 - share), 1e-6), 20, penalty=5.0)

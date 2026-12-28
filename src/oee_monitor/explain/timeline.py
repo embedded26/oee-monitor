@@ -26,6 +26,10 @@ _ACTIVITY = {
 }
 
 
+def activity_of(state: float) -> Activity:
+    return _ACTIVITY.get(round(state), Activity.STOP)
+
+
 @dataclass(frozen=True)
 class Segment:
     machine: int
@@ -63,7 +67,7 @@ def machine_timeline(
         if start < blind_until or state is None:
             activity, number, opened = Activity.UNOBSERVED, 0, state
         else:
-            activity = _ACTIVITY.get(round(state.value), Activity.STOP)
+            activity = activity_of(state.value)
             number = round(code.value) if code and activity is Activity.STOP else 0
             opened = code if number and code and code.ts > state.ts else state
         previous = segments[-1] if segments else None

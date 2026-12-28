@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     default_oee_threshold: float = Field(default=0.60, ge=0, le=1)
     default_availability_threshold: float = Field(default=0.70, ge=0, le=1)
 
+    # Where to read PLC signals from. Only used by oee_monitor.gateway_sync.
+    gateway_url: str = ""
+    gateway_api_key: str = ""
+    gateway_interval_s: float = Field(default=5.0, gt=0)
+
     @field_validator("api_key")
     @classmethod
     def reject_missing_or_placeholder_key(cls, v: str) -> str:

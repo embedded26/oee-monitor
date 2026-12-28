@@ -1,9 +1,17 @@
 """Pydantic request/response models with validation rules."""
 
 from datetime import datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    field_validator,
+    model_validator,
+)
 
 from oee_monitor.db.models import DOWNTIME_REASONS, MACHINE_STATES
 from oee_monitor.timeutil import as_utc
@@ -41,11 +49,17 @@ class MachineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
     ideal_cycle_time_s: float = Field(gt=0)
     enabled: bool = True
+    position: int | None = Field(default=None, ge=1)
+    buffer_after: int = Field(default=0, ge=0, le=100_000)
+    travel_s: float = Field(default=0.0, ge=0, le=3600)
 
 
 class MachineUpdate(BaseModel):
     ideal_cycle_time_s: float | None = Field(default=None, gt=0)
     enabled: bool | None = None
+    position: int | None = Field(default=None, ge=1)
+    buffer_after: int | None = Field(default=None, ge=0, le=100_000)
+    travel_s: float | None = Field(default=None, ge=0, le=3600)
 
 
 class MachineOut(BaseModel):
@@ -55,6 +69,9 @@ class MachineOut(BaseModel):
     name: str
     ideal_cycle_time_s: float
     enabled: bool
+    position: int | None
+    buffer_after: int
+    travel_s: float
 
 
 class ProductCreate(BaseModel):
@@ -264,6 +281,100 @@ class FindingOut(BaseModel):
     status: str
     created_at: datetime
     resolved_at: datetime | None
+
+
+# --------------------------------------------------------------- signals and explanations
+class ConditionCreate(BaseModel):
+    signal: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    low: FiniteFloat | None = None
+    high: FiniteFloat | None = None
+    affects: list[str] = Field(min_length=1, max_length=100)
+    fault_codes: list[int] = Field(default=[], max_length=100)
+
+    @model_validator(mode="after")
+    def check_limits(self) -> "ConditionCreate":
+        if self.low is None and self.high is None:
+            raise ValueError("a condition needs at least one limit")
+        if self.low is not None and self.high is not None and self.low >= self.high:
+            raise ValueError("low must be below high")
+        return self
+
+
+class ConditionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    line_id: int
+    signal: str
+    low: float | None
+    high: float | None
+    affects: list[str]
+    fault_codes: list[int]
+
+
+class SampleIn(BaseModel):
+    signal: str = Field(min_length=1, max_length=128)
+    ts: UtcDatetime
+    value: FiniteFloat
+
+
+class SampleBatch(BaseModel):
+    samples: list[SampleIn] = Field(min_length=1, max_length=10_000)
+
+
+class IngestResult(BaseModel):
+    received: int
+    stored: int  # the others were already known
+
+
+class CauseOut(BaseModel):
+    key: str
+    kind: str
+    machine: str | None
+    description: str
+    parts: float  # share of the lost parts; the shares add up
+    oee_points: float
+    alone: float  # parts recovered if only this cause had not happened
+    std_error: float
+    masked_by: str | None
+    episodes: list[tuple[str | None, float, float]]  # machine, start and end in Unix time
+
+
+class WhatIf(BaseModel):
+    """Good parts for every set of removed causes. Bit i of the index stands for ``order[i]``."""
+
+    order: list[str]
+    parts: list[float]
+
+
+class ExplanationOut(BaseModel):
+    line: str
+    period_start: datetime
+    period_end: datetime
+    summary: str
+    ideal_parts: float
+    good_parts: int
+    good_parts_high: int
+    oee: float
+    oee_high: float
+    lost_parts: float
+    structural: float
+    model_error: float
+    low_confidence: bool
+    warnings: list[str]
+    unobserved_s: dict[str, float]
+    causes: list[CauseOut]
+    what_if: WhatIf | None
+    shift: dict[str, Any]
+
+
+class TraceStep(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    machine: str
+    activity: str
+    start: float
+    end: float
+    reason: str
+    cause: str | None
 
 
 __all__ = [
