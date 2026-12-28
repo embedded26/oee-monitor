@@ -16,6 +16,9 @@ All notable changes are documented here. The format follows
 ### Removed
 - The Dependabot auto-merge workflow, which never started and held write access.
 
+### Security
+- The service no longer starts with a missing or placeholder `API_KEY`.
+
 ## [1.0.0] - 2026-12-01
 ### Added
 - Initial public release.
