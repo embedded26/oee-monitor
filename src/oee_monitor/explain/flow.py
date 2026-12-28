@@ -21,6 +21,8 @@ _LONG = 0.1  # share of the time
 _MARGIN_S = 3.0
 _MAX_STEPS = 28_800  # eight hours in seconds
 _CERTAIN_S = 60  # steps at an end of the buffer before its size is taken from the counters
+_DOUBT = 2  # parts
+_WAIT_WEIGHT = 30  # a step with a reported wait says more about the stock than one without
 
 
 @dataclass(frozen=True)
@@ -48,14 +50,15 @@ class Flow:
     def starved(self, i: int, possibly: bool = False) -> np.ndarray:
         """Per time step: is there nothing for machine ``i`` to take?
 
-        With ``possibly``, the lowest stock that the counters allow is used.
+        With ``possibly``, the lowest stock that the counters allow is used, and two parts of
+        doubt are granted for readings that are late on either side.
         """
-        ready = self.ready[i - 1] - (self.below[i - 1] if possibly else 0)
+        ready = self.ready[i - 1] - (self.below[i - 1] + _DOUBT if possibly else 0)
         return ready <= self._tolerance(i - 1)
 
     def blocked(self, i: int, possibly: bool = False) -> np.ndarray:
         """Per time step: is there no room behind machine ``i``?"""
-        stock = self.stock[i] + (self.above[i] if possibly else 0)
+        stock = self.stock[i] + (self.above[i] + _DOUBT if possibly else 0)
         if self.capacity[i] < 3:
             return stock >= self.capacity[i]
         # The place inside the next machine is empty if that machine waits for another reason.
@@ -115,12 +118,14 @@ def rebuild_flow(
     stock, ready = np.zeros((len(capacity), steps)), np.zeros((len(capacity), steps))
     below, above = np.zeros_like(stock), np.zeros_like(stock)
     initial, warnings = [], []
+    cycles = [m.ideal_cycle_s for m in spec.machines]
     for i in range(len(capacity)):
         relative = good_at[i] - done_at[i + 1]
         travelling = good_at[i] - good[i].at(grid - spec.machines[i].travel_s)
         can_fill = np.ones(steps, dtype=bool)
         if i > 0:
             can_fill = ready[i - 1] > (skew[i - 1] if capacity[i - 1] >= 4 else 0)
+        drains = max(cycles[: i + 1]) > max(cycles[i + 1 :])
         restarts = good[i].restarts + good[i + 1].restarts + reject[i + 1].restarts
         edges = [window.start, *sorted(set(restarts)), window.end]
         # Parts are lost from the record at a restart, so the stock is fitted anew after each one.
@@ -130,7 +135,9 @@ def rebuild_flow(
         ]
         configured = capacity[i]
         views = [
-            _View(relative, travelling, valid, waiting[i + 1], waiting[i], can_fill, skew[i])
+            _View(
+                relative, travelling, valid, waiting[i + 1], waiting[i], can_fill, skew[i], drains
+            )
             for valid in spans
             if valid.any()
         ]
@@ -192,6 +199,7 @@ class _View:
     this_waits: np.ndarray
     can_fill: np.ndarray
     skew: float
+    drains: bool  # is the line slower in front of the buffer than behind it?
 
     def _range(self) -> tuple[float, float]:
         """Lowest and highest value, without the short spikes that late readings cause."""
@@ -199,13 +207,18 @@ class _View:
         full = self.relative[self.valid]
         return float(np.quantile(ready, 0.005)), float(np.quantile(full, 0.995))
 
-    def _held(self, bottom: float, top: float) -> tuple[int, int]:
-        """Steps at the lowest and at the highest level that show a real end of the buffer."""
+    def _held(self, bottom: float, top: float, weight: int = 1) -> tuple[int, int]:
+        """Steps at the lowest and at the highest level that show a real end of the buffer.
+
+        A step with a reported wait counts ``weight`` times.
+        """
         ready = self.relative - self.travelling
         at_bottom = self.valid & (ready <= bottom + self.skew)
-        at_top = self.valid & self.can_fill & (self.relative >= top - self.skew)
+        # A next machine that waits is empty, which leaves one place free.
+        full = self.relative + self.next_waits >= top - self.skew
+        at_top = self.valid & self.can_fill & full
         return tuple(  # type: ignore[return-value]
-            int((where & waits).sum()) + (int(where.sum()) if self._long(where) else 0)
+            weight * int((where & waits).sum()) + (int(where.sum()) if self._long(where) else 0)
             for where, waits in ((at_bottom, self.next_waits), (at_top, self.this_waits))
         )
 
@@ -230,7 +243,11 @@ class _View:
         low, high = max(0.0, -bottom), max(0.0, size - top)
         if high - low <= 1:
             return (low + high) / 2, min(low, high), max(low, high)
-        at_bottom, at_top = self._held(bottom, top)
+        at_bottom, at_top = self._held(bottom, top, _WAIT_WEIGHT)
         if at_bottom == at_top == 0:
             return (low + high) / 2, low, high
+        if top - bottom <= 2 * self.skew and max(at_bottom, at_top) < _WAIT_WEIGHT * _CERTAIN_S:
+            # The stock hardly moved and nobody waited long enough to say so. It is at the end to
+            # which the slower side drives it.
+            return (low if self.drains else high), low, high
         return (low if at_bottom >= at_top else high), low, high

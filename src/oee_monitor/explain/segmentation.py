@@ -36,8 +36,13 @@ def split_by_mean(
 
 
 def noise_variance(values: np.ndarray) -> float:
-    """Variance estimated from neighbours, which steps in the mean hardly affect."""
+    """Variance estimated from neighbours, which steps in the mean hardly affect.
+
+    The median ignores outliers, but it is far too high for values that jump between a few levels,
+    as cycle times do when the polling interval is long. The variance itself is an upper limit.
+    """
     if len(values) < 3:
         return 0.0
-    spread = float(np.median(np.abs(np.diff(values)))) / 0.6745
-    return max(spread**2 / 2, 1e-6)
+    steps = np.diff(values)
+    spread = float(np.median(np.abs(steps))) / 0.6745
+    return max(min(spread**2 / 2, float(np.mean(steps**2)) / 2, float(np.var(values))), 1e-6)

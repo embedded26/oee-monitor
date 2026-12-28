@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -23,6 +23,7 @@ from oee_monitor.explain.signals import Counter, value_at
 from oee_monitor.explain.timeline import Activity, Segment
 
 SLOW_RATIO = 1.07  # slower than this against the ideal cycle is a cause of its own
+MAX_PACE = 1.15  # up to here, a constant ratio is a matter of the setting
 SCRAP_SHARE = 0.03
 MIN_SECONDS = 5.0  # shorter events of one kind, taken together, belong to the background
 _MIN_PARTS = 10
@@ -272,12 +273,16 @@ def _find_slow_running(shift: Observed, i: int, add: Add) -> None:
         shift.window.end,
     ]
 
+    # What the machine loses all the time is not part of the loss while it ran slowly.
+    usual = _usual_ratio([(r, q - p) for (p, q), r in zip(pieces, ratios, strict=True)])
+    limit = max(SLOW_RATIO, SLOW_RATIO * usual)
+
     counter = shift.ledger.machine(spec.name, "good_total")
     for n, ((p, q), ratio) in enumerate(zip(pieces, ratios, strict=True)):
         if ratio <= 1.0:
             continue
         start, end = float(starts[p]), float(ends[q - 1])
-        slow = ratio > SLOW_RATIO
+        slow = ratio > limit
         # Next to a piece lies time in which a neighbour set the pace. The piece reaches half way
         # to the next one, or to the end of the window, unless the parts made there rule that out.
         before = edges[2 * n] if n == 0 else (edges[2 * n] + start) / 2
@@ -292,9 +297,27 @@ def _find_slow_running(shift: Observed, i: int, add: Add) -> None:
         )
         episode = Episode(spec.name, float(start), float(end), 1 / ratio, measured, evidence)
         if slow:
-            add(f"slow:{spec.name}", Kind.SLOW, episode, machine=spec.name)
-        else:
+            slowed = replace(episode, factor=usual / ratio)
+            add(f"slow:{spec.name}", Kind.SLOW, slowed, machine=spec.name)
+            episode = replace(episode, factor=1 / usual, detail="the usual pace of this machine")
+        if usual > SLOW_RATIO:
+            add(f"pace:{spec.name}", Kind.PACE, episode, machine=spec.name)
+        elif episode.factor < 1.0:
             add(BACKGROUND, Kind.BACKGROUND, episode)
+
+
+def _usual_ratio(measured: list[tuple[float, int]]) -> float:
+    """Cycle time of the machine at its best in this period, against the ideal cycle time.
+
+    ``measured`` holds the ratio and the number of measurements of each piece. A ratio far above one
+    in all of them is slow running that lasted the whole period and not the usual pace.
+    """
+    enough = 0.05 * sum(n for _, n in measured)
+    best = min((r for r, n in measured if n >= enough), default=1.0)
+    if best > MAX_PACE:
+        return 1.0
+    near = [(r, n) for r, n in measured if r <= max(SLOW_RATIO, 1.03 * best)]
+    return max(1.0, sum(r * n for r, n in near) / sum(n for _, n in near)) if near else 1.0
 
 
 # -------------------------------------------------------------------------------------- scrap

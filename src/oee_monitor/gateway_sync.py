@@ -131,9 +131,7 @@ def _sync_line(
             select(SignalSample.signal, func.max(SignalSample.ts))
             .where(SignalSample.line_id == line.id)
             .group_by(SignalSample.signal)
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     rows = []
     for name, tag_id in tags.items():

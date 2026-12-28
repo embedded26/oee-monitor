@@ -175,11 +175,16 @@ class _Check:
 
         counter = f"{self.c['line']['machines'][-1]['name']}.good_total"
         readings = [s for s in used if s[0] == counter]
-        falls = {b[1] for a, b in zip(readings, readings[1:], strict=False) if b[2] < a[2]}
+        fastest = 0.8 * self.c["line"]["machines"][-1]["ideal_cycle_s"]
+        breaks = set()
+        for a, b in zip(readings, readings[1:], strict=False):
+            least, most = _parts(a, b, fastest)
+            if b[2] < a[2] or most > least:
+                breaks.add(b[1])
         for part in self.c["output"]:
             start, end = part["planned"]
             cited = {r[1] for r in self.cited(part["readings"])}
-            inside = {t for t in falls if start < t <= end}
+            inside = {t for t in breaks if start < t <= end}
             self.expect(inside <= cited, "a restart of the final counter is not cited")
             last = max((r[1] for r in readings if start < r[1] <= end), default=None)
             self.expect(

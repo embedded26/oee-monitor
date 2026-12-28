@@ -62,9 +62,9 @@ def load_ledger(db: Session, line: Line, start: datetime, end: datetime) -> Ledg
         mine = (SignalSample.line_id == line.id, SignalSample.signal == signal)
         before = select(*columns).where(*mine, SignalSample.ts <= start)
         latest = before.order_by(SignalSample.ts.desc()).limit(1)
-        rows += db.execute(latest).tuples().all()
+        rows += db.execute(latest).all()
         inside = select(*columns).where(*mine, SignalSample.ts > start, SignalSample.ts <= end)
-        rows += db.execute(inside).tuples().all()
+        rows += db.execute(inside).all()
     return Ledger(Sample(signal, as_utc(ts).timestamp(), value) for signal, ts, value in rows)
 
 

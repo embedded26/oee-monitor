@@ -18,6 +18,11 @@ def describe_cause(a: Attribution) -> str:
         case Kind.SLOW:
             slowest = min(c.episodes, key=lambda e: e.factor)
             return f"{c.machine} ran slowly for {minutes:.0f} min: {slowest.detail}"
+        case Kind.PACE:
+            return (
+                f"{c.machine} never reached its ideal cycle time: {c.episodes[0].detail}; "
+                "check the setting"
+            )
         case Kind.SCRAP:
             return f"{c.machine} rejected parts: {'; '.join(e.detail for e in c.episodes)}"
         case Kind.SUPPLY:

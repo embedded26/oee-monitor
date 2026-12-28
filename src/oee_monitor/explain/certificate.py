@@ -137,14 +137,14 @@ def build_certificate(result: Explanation) -> dict[str, Any]:
 
 
 def _output_readings(result: Explanation, planned: Interval) -> list[Sample]:
-    """First and last reading of the final counter, and both sides of every fall of its value."""
+    """First and last reading of the final counter, and both sides of every break in it."""
     counter = result.shift.good[-1]
     inside = [s for s in counter.steps if planned.start < s.after.ts <= planned.end]
     if not inside:
         return []
     readings = [inside[0].before]
     for step in inside:
-        if step.after.value < step.before.value:
+        if step.after.value < step.before.value or step.high > step.low:
             readings += [step.before, step.after]
     readings.append(inside[-1].after)
     return list(dict.fromkeys(readings))

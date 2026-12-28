@@ -97,7 +97,9 @@ def evaluate(family: str, seed: int, stress: str | None = None) -> Case:
     recording = record(s.config, s.faults, DURATION_S, poll, drop)
     result = explain(spec, [Sample(*x) for x in recording.samples], Interval(0.0, DURATION_S))
     pace = result.shift.spec.constraint_cycle_s
-    named = [a for a in result.causes if a.cause.kind is not Kind.BACKGROUND]
+    # With a wrong cycle time in the settings, "never as fast as the setting" is the right answer.
+    hidden = {Kind.BACKGROUND, Kind.PACE} if stress in ("wrong cycle times", "all") else set()
+    named = [a for a in result.causes if a.cause.kind not in {Kind.BACKGROUND, *hidden}]
     # The chart gets the benefit of the doubt: stops only, not the waiting they cause elsewhere.
     pareto: dict[str, float] = {}
     for i, timeline in enumerate(result.shift.timelines):

@@ -83,6 +83,7 @@ class LineSpec:
 class Kind(StrEnum):
     STOP = "stop"
     SLOW = "slow"
+    PACE = "pace"  # never as fast as the ideal cycle time says
     SCRAP = "scrap"
     SUPPLY = "supply"
     OUTFEED = "outfeed"
