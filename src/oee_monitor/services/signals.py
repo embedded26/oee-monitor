@@ -119,7 +119,10 @@ def _project_machine(db: Session, line: Line, machine: Machine, until: datetime)
                 reject_count=rejected,
             )
         )
-    machine.projected_until = until
+    if found:
+        # Not `until`: a value that is stored late would be skipped if the mark were ahead of it.
+        newest = datetime.fromtimestamp(max(s.ts for s in found), tz=until.tzinfo)
+        machine.projected_until = max(newest, start)
 
 
 def _state_changes(states: Series, codes: Series) -> Iterable[tuple[float, str, str | None]]:
