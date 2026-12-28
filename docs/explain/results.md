@@ -3,8 +3,9 @@
 Measured on 2026-12-29 on simulated shifts, never on a real line. The shifts use random seeds that were
 not used while the engine was written, and the engine was not changed after they were run.
 
-Of 1400 shifts, 1078 had a loss of at least 1 %. The largest cause was named correctly in 1072 of
-them. In 1 shift a harmless cause was blamed for a relevant loss.
+280 different shifts were run under seven conditions, 1,400 runs in total. In 1,078 of them something
+cost at least 1 % of the output, and the largest cause was named correctly in 1,072. In one run a harmless
+cause was blamed for a relevant loss.
 
 ## Setup
 
