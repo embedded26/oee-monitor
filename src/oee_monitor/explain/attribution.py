@@ -23,6 +23,7 @@ Output = Callable[[np.ndarray], np.ndarray]
 
 @dataclass(frozen=True)
 class Split:
+    causes: tuple[Cause, ...]  # in the order of the bits in `outcomes`
     attributions: tuple[Attribution, ...]
     as_happened: float  # output of the twin with every disturbance
     undisturbed: float
@@ -33,7 +34,7 @@ def split_loss(causes: Sequence[Cause], output: Output, seed: int = 0) -> Split:
     n = len(causes)
     if n == 0:
         value = float(output(np.zeros((1, 0), dtype=bool))[0])
-        return Split((), value, value, (value,))
+        return Split((), (), value, value, (value,))
     if n <= EXACT_LIMIT:
         masks = np.arange(1 << n)
         values = output((masks[:, None] >> np.arange(n)) & 1 == 1)
@@ -60,7 +61,7 @@ def split_loss(causes: Sequence[Cause], output: Output, seed: int = 0) -> Split:
             Attribution(cause, float(shares[i]), float(alone[i]), float(errors[i]), masked_by)
         )
     result.sort(key=lambda a: -a.parts)
-    return Split(tuple(result), base, lookup[(1 << n) - 1], outcomes)
+    return Split(tuple(causes), tuple(result), base, lookup[(1 << n) - 1], outcomes)
 
 
 def _exact(values: np.ndarray, n: int) -> np.ndarray:

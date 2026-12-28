@@ -72,7 +72,7 @@ class Flow:
 
     def _distance(self, buffer: int) -> float:
         size = self.capacity[buffer]
-        return 1.0 if size < 4 else min(self.skew[buffer] + 1, 0.4 * size)
+        return 1.0 if size < 4 else float(self.skew[buffer]) + 1
 
 
 def rebuild_flow(
