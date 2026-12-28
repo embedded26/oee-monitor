@@ -15,3 +15,6 @@ Thanks for your interest in oee-monitor.
   (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Database changes always ship with an Alembic migration.
 - Architectural changes are recorded as an ADR in `docs/adr/`.
+- Dependencies are declared as ranges in `requirements.in` and `requirements-dev.in`. The
+  `.txt` files are generated with exact versions and hashes: run `./entry.sh lock` after
+  editing an `.in` file, and `./entry.sh lock --upgrade` to move to newer releases.
