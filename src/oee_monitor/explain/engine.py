@@ -88,7 +88,10 @@ def explain(
     planned_s = sum(p.seconds for p in plan)
     ideal = planned_s / spec.constraint_cycle_s
     counted = sum(float(np.diff(good[-1].at(np.array(p)))[0]) for p in plan)
-    error = abs(split.as_happened - counted) / ideal if ideal else 0.0
+    highest = counted + good[-1].uncertainty
+    # The twin is wrong only as far as it lies outside the range that the counter allows.
+    miss = max(counted - split.as_happened, split.as_happened - highest, 0.0)
+    error = miss / ideal if ideal else 0.0
     warnings = list(flow.warnings)
     for m, timeline in zip(spec.machines, timelines, strict=True):
         if all(s.activity is Activity.UNOBSERVED for s in timeline):
@@ -103,5 +106,6 @@ def explain(
         initial_stock=flow.initial,
         warnings=tuple(warnings),
     )
-    high = round(counted) + good[-1].uncertainty
-    return Explanation(shift, planned_s, ideal, round(counted), high, split, diagnostics)
+    return Explanation(
+        shift, planned_s, ideal, round(counted), round(highest), split, diagnostics
+    )

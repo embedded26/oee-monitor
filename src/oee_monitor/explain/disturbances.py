@@ -26,6 +26,7 @@ SLOW_RATIO = 1.07  # slower than this against the ideal cycle is a cause of its 
 SCRAP_SHARE = 0.03
 MIN_SECONDS = 5.0  # shorter events of one kind, taken together, belong to the background
 _MIN_PARTS = 10
+_LONG_GAP = 10  # cycles
 BACKGROUND = "background"
 
 
@@ -143,6 +144,10 @@ def _judge_silence(
     spec = shift.spec.machines[i]
     counted = [c.at(np.array([gap.start, gap.end])) for c in (shift.good[i], shift.reject[i])]
     made = float(sum(c[1] - c[0] for c in counted))
+    # After a restart of the counter only a range is known. The benefit of the doubt goes to the
+    # machine: a loss is claimed only if even the highest possible number is too low.
+    steps = shift.good[i].steps + shift.reject[i].steps
+    made += sum(s.high - s.low for s in steps if gap.start < s.after.ts <= gap.end)
     evidence = _cite(
         *(
             value_at(shift.ledger.machine(spec.name, signal), t)
@@ -220,23 +225,39 @@ def _find_slow_running(shift: Observed, i: int, add: Add) -> None:
     cycles = (work / parts)[usable]
     starts, ends = times[:-1][usable], times[1:][usable]
 
-    pieces = split_by_mean(cycles, noise_variance(cycles), _MIN_PARTS)
-    ratios = [
-        float(np.average(cycles[p:q], weights=parts[usable][p:q])) / spec.ideal_cycle_s
-        for p, q in pieces
-    ]
-    edges = [
-        shift.window.start,
-        *(t for p, q in pieces for t in (starts[p], ends[q - 1])),
-        shift.window.end,
-    ]
-
     def kept_pace(a: float, b: float, ratio: float) -> bool:
         """Did the machine work too fast between ``a`` and ``b`` to have been this slow?"""
         where = flow.slice(a, b)
         ran = run_seconds[where.stop] - run_seconds[where.start]
         made = flow.done[i, where.stop - 1] - flow.done[i, where.start]
         return ran > 0 and (made + 1) * spec.ideal_cycle_s * ratio > 1.05 * ran
+
+    weights = parts[usable]
+
+    def ratio_of(p: int, q: int) -> float:
+        return float(np.average(cycles[p:q], weights=weights[p:q])) / spec.ideal_cycle_s
+
+    # Two measurements can lie far apart in time. They belong to one piece only if the parts made in
+    # between do not contradict its speed.
+    pieces: list[tuple[int, int]] = []
+    for p, q in split_by_mean(cycles, noise_variance(cycles), _MIN_PARTS):
+        ratio = ratio_of(p, q)
+        gaps = [
+            k
+            for k in range(p + 1, q)
+            if starts[k] - ends[k - 1] > _LONG_GAP * spec.ideal_cycle_s
+            and kept_pace(ends[k - 1], starts[k], ratio)
+        ]
+        cuts = [p, *gaps, q]
+        pieces += [
+            (x, y) for x, y in zip(cuts, cuts[1:], strict=False) if y - x >= _MIN_PARTS // 2
+        ]
+    ratios = [ratio_of(p, q) for p, q in pieces]
+    edges = [
+        shift.window.start,
+        *(t for p, q in pieces for t in (starts[p], ends[q - 1])),
+        shift.window.end,
+    ]
 
     counter = shift.ledger.machine(spec.name, "good_total")
     for n, ((p, q), ratio) in enumerate(zip(pieces, ratios, strict=True)):

@@ -18,6 +18,7 @@ from oee_monitor.explain.timeline import Activity, Segment
 # Two machines are not read at the same instant, so a difference of counters can be off by one part.
 _SKEW = 1
 _LONG = 0.1  # share of the time
+_MARGIN_S = 3.0
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,11 @@ def rebuild_flow(
     waiting = np.zeros_like(seen)
     for i, timeline in enumerate(timelines):
         for s in timeline:
-            where = (grid >= s.start) & (grid < s.end)
-            seen[i, where] = s.activity is not Activity.UNOBSERVED
-            waiting[i, where] = s.activity is Activity.WAIT
+            if s.activity is Activity.WAIT:
+                waiting[i, (grid >= s.start) & (grid < s.end)] = True
+            elif s.activity is Activity.UNOBSERVED:
+                # Machines come back one after the other, so leave a margin for the last one.
+                seen[i, (grid >= s.start - _MARGIN_S) & (grid < s.end + _MARGIN_S)] = False
 
     stock = np.zeros((len(capacity), steps))
     initial, warnings = [], []
