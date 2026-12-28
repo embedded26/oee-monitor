@@ -106,6 +106,4 @@ def explain(
         initial_stock=flow.initial,
         warnings=tuple(warnings),
     )
-    return Explanation(
-        shift, planned_s, ideal, round(counted), round(highest), split, diagnostics
-    )
+    return Explanation(shift, planned_s, ideal, round(counted), round(highest), split, diagnostics)

@@ -29,6 +29,7 @@ class Flow:
     good: np.ndarray
     stock: np.ndarray  # parts after machine i, including the one inside machine i+1
     capacity: np.ndarray
+    waiting: np.ndarray  # does the machine report that it waits? [machine, time]
     initial: tuple[tuple[float, float, float], ...]
     warnings: tuple[str, ...]
 
@@ -44,10 +45,10 @@ class Flow:
 
     def blocked(self, i: int) -> np.ndarray:
         """Per time step: is there no room behind machine ``i``?"""
-        size = self.capacity[i]
+        if self.capacity[i] < 3:
+            return self.stock[i] >= self.capacity[i]
         # The place inside the next machine is empty if that machine waits for another reason.
-        slack = _SKEW + 1 if size >= 6 else _SKEW if size >= 3 else 0
-        return self.stock[i] >= size - slack
+        return self.stock[i] >= self.capacity[i] - _SKEW - self.waiting[i + 1]
 
 
 def rebuild_flow(
@@ -80,6 +81,9 @@ def rebuild_flow(
         relative = good_at[i] - done_at[i + 1]
         restarts = good[i].restarts + good[i + 1].restarts + reject[i + 1].restarts
         edges = [window.start, *sorted(set(restarts)), window.end]
+        can_fill = np.ones(steps, dtype=bool)
+        if i > 0:
+            can_fill = stock[i - 1] > (_SKEW if capacity[i - 1] >= 4 else 0)
         # Parts are lost from the record at a restart, so the stock is fitted anew after each one.
         for a, b in zip(edges, edges[1:], strict=False):
             span = (grid >= a) & (grid < b)
@@ -97,11 +101,15 @@ def rebuild_flow(
                     f"counters of {names[0]} and {names[1]} do not fit a buffer of "
                     f"{int(size) - 1} places: {low - high:.0f} parts too many or too few"
                 )
-            level = _best_level(relative, size, low, high, valid, waiting[i + 1], waiting[i])
+            level = _best_level(
+                relative, size, low, high, valid, waiting[i + 1], waiting[i], can_fill
+            )
             stock[i, span] = np.clip(relative[span] + level, 0, size)
             if a == window.start:
                 initial.append((level, min(low, high), max(low, high)))
-    return Flow(grid, step, done_at, good_at, stock, capacity, tuple(initial), tuple(warnings))
+    return Flow(
+        grid, step, done_at, good_at, stock, capacity, waiting, tuple(initial), tuple(warnings)
+    )
 
 
 def _best_level(
@@ -112,12 +120,14 @@ def _best_level(
     valid: np.ndarray,
     next_waits: np.ndarray,
     this_waits: np.ndarray,
+    can_fill: np.ndarray,
 ) -> float:
     """Choose the stock at the start among the possible ones.
 
     The best value explains the most seconds of two kinds. The next machine waits when the buffer is
     empty, and this one when it is full. And a level that stays at its highest or lowest value for a
     long time is held there by the end of the buffer, even if the waits are too short to be reported.
+    A machine that is starved itself (``can_fill`` is false) cannot fill the buffer behind it.
     Without either sign the middle of the range is used.
     """
     if low > high:
@@ -126,14 +136,14 @@ def _best_level(
     if not len(candidates):
         return (low + high) / 2
     middle = (low + high) / 2
-    levels = relative[valid]
-    empty, full = relative[valid & next_waits], relative[valid & this_waits]
+    levels, fillable = relative[valid], relative[valid & can_fill]
+    empty, full = relative[valid & next_waits], relative[valid & can_fill & this_waits]
 
     def score(level: float) -> tuple[int, float]:
         explained = int((empty + level <= _SKEW).sum() + (full + level >= size - _SKEW).sum())
-        for held in (levels + level <= _SKEW, levels + level >= size - _SKEW):
-            if held.mean() >= _LONG:
-                explained += int(held.sum())
+        at_bottom = int((levels + level <= _SKEW).sum())
+        at_top = int((fillable + level >= size - _SKEW).sum())
+        explained += sum(held for held in (at_bottom, at_top) if held >= _LONG * len(levels))
         return explained, -abs(level - middle)
 
     return float(max(candidates, key=score))

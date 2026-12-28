@@ -249,9 +249,7 @@ def _find_slow_running(shift: Observed, i: int, add: Add) -> None:
             and kept_pace(ends[k - 1], starts[k], ratio)
         ]
         cuts = [p, *gaps, q]
-        pieces += [
-            (x, y) for x, y in zip(cuts, cuts[1:], strict=False) if y - x >= _MIN_PARTS // 2
-        ]
+        pieces += [(x, y) for x, y in zip(cuts, cuts[1:], strict=False) if y - x >= _MIN_PARTS // 2]
     ratios = [ratio_of(p, q) for p, q in pieces]
     edges = [
         shift.window.start,
