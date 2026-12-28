@@ -113,7 +113,8 @@ def planned_window_intervals(line: Line, start: datetime, end: datetime) -> list
     for w in line.planned_windows:
         if w.recurrence == "daily":
             weekdays = _weekdays_set(w.weekdays) if w.weekdays else set(range(7))
-            out.extend(_daily_occurrences(start, end, weekdays, w.start_time, w.end_time))
+            if w.start_time is not None and w.end_time is not None:
+                out.extend(_daily_occurrences(start, end, weekdays, w.start_time, w.end_time))
         else:
             if w.start_at is not None and w.end_at is not None:
                 iv = _clip(Interval(w.start_at, w.end_at), start, end)

@@ -54,8 +54,9 @@ Run (Docker)
 Develop (local)
   dev          Run the API locally with auto-reload (SQLite)
   test         Run the test suite with coverage
-  lint         Run ruff lint and format checks
+  lint         Run ruff lint, format checks and mypy
   format       Auto-format the code
+  lock         Regenerate the pinned requirements*.txt from requirements*.in (needs uv)
 
 Maintenance
   clean        Stop the stack and remove volumes, caches and the virtualenv
@@ -87,7 +88,13 @@ cmd_test() {
   PYTHONPATH="$ROOT/src" pytest --cov=src/oee_monitor --cov-report=term-missing \
     --cov-report=xml:reports/coverage.xml --junitxml=reports/junit.xml "$@"
 }
-cmd_lint()   { ensure_venv; ruff check src tests; ruff format --check src tests; }
+cmd_lint()   { ensure_venv; ruff check src tests; ruff format --check src tests; mypy; }
+cmd_lock() {
+  command -v uv >/dev/null || die "uv is required: https://docs.astral.sh/uv/"
+  local f; for f in requirements requirements-dev; do
+    uv pip compile --quiet --universal --python-version 3.11 --generate-hashes "$f.in" -o "$f.txt" "$@"
+  done
+}
 cmd_format() { ensure_venv; ruff check --fix src tests; ruff format src tests; }
 cmd_clean()  {
   $COMPOSE down -v --remove-orphans 2>/dev/null || true
