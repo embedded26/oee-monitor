@@ -1,1 +1,391 @@
 <!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why did the line lose output?</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11, 11, 11, .1);
+    --loss: #257de0; --good: #257de0; --run: #cce3fd; --wait: #f2a600; --stop: #ec4647; --blind: #9c9c9c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255, 255, 255, .1);
+      --loss: #338ced; --good: #338ced; --run: #17406f; --wait: #d28e05; --stop: #eb6263; --blind: #7a7a7a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  section { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 18px 20px; margin-top: 16px; }
+  form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label.field { display: grid; gap: 2px; font-size: 13px; color: var(--ink-2); }
+  input, select, button { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button.main { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--loss); outline-offset: 2px; }
+  .note { color: var(--ink-2); font-size: 13px; margin: 0 0 12px; }
+  .hero { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; }
+  .hero strong { font-size: 44px; line-height: 1.1; font-weight: 650; }
+  .hero p { margin: 0; flex: 1 1 380px; }
+  .warn { border-left: 3px solid var(--wait); padding-left: 10px; margin: 12px 0 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; font-size: 13px; color: var(--ink-2); padding: 4px 8px 6px 0; }
+  td { border-top: 1px solid var(--grid); padding: 8px 8px 8px 0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { width: 26%; min-width: 110px; }
+  .bar i { display: block; height: 14px; margin-top: 4px; background: var(--loss); border-radius: 0 4px 4px 0; min-width: 2px; }
+  tr.off .bar i { opacity: .25; }
+  tr.cause:hover td { background: var(--page); }
+  small { color: var(--ink-2); display: block; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { fill: var(--ink-2); font-size: 12px; }
+  svg text.name { fill: var(--ink); font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); margin: 0 0 8px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .player { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+  .player input { flex: 1; padding: 0; accent-color: var(--ink); }
+  .player output { font-variant-numeric: tabular-nums; min-width: 74px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin-top: 14px; }
+  .station { border: 1px solid var(--axis); border-top-width: 4px; border-radius: 6px; padding: 6px 10px; min-width: 104px; text-align: left; }
+  .stock { align-self: center; text-align: center; font-size: 13px; color: var(--ink-2); min-width: 58px; }
+  .stock b { display: block; height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
+  .stock b i { display: block; height: 100%; background: var(--ink-2); }
+  #why { margin: 14px 0 0; padding: 0 0 0 20px; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 6px; padding: 6px 10px; font-size: 13px; max-width: 280px; z-index: 5; }
+  @media (max-width: 640px) { .bar, th:nth-child(3) { display: none; } section { padding: 14px; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Why did the line lose output?</h1>
+  <form id="ask">
+    <label class="field">API key <input id="key" type="password" autocomplete="off" required></label>
+    <label class="field">Line <select id="line" required></select></label>
+    <label class="field">From <input id="from" type="datetime-local" step="1" required></label>
+    <label class="field">To <input id="to" type="datetime-local" step="1" required></label>
+    <button class="main">Explain</button>
+  </form>
+  <p class="note" id="status" role="status" style="margin-top:12px"></p>
+
+  <div id="result" hidden>
+    <section>
+      <div class="hero"><strong id="oee"></strong><p id="summary"></p></div>
+      <p class="warn" id="warnings" hidden></p>
+    </section>
+
+    <section>
+      <h2>What it cost</h2>
+      <p class="note">Good parts lost to each cause. The shares and the last rows add up to the whole loss. Untick a cause to see the shift without it.</p>
+      <table>
+        <thead><tr><th scope="col">Happened</th><th scope="col">Cause</th><th scope="col">Lost parts</th><th scope="col" class="num"></th><th scope="col" class="num">OEE points</th></tr></thead>
+        <tbody id="causes"></tbody>
+      </table>
+      <p id="whatif" aria-live="polite"></p>
+    </section>
+
+    <section>
+      <h2>What happened</h2>
+      <p class="note">Each row is a machine, in the order of material flow. The line under a row is the stock in the buffer behind it. Click a moment, or press play.</p>
+      <div class="legend" id="legend"></div>
+      <svg id="chart" role="img" aria-label="State of every machine and stock in every buffer over the shift"></svg>
+      <div class="player"><button id="play" type="button">Play</button><input id="time" type="range" min="0" step="1" aria-label="Moment of the shift"><output id="clock"></output></div>
+      <div class="flow" id="flow"></div>
+      <ol id="why" hidden></ol>
+    </section>
+
+    <section>
+      <h2>Good parts</h2>
+      <p class="note">Counted, against the pace of the slowest machine without any loss.</p>
+      <svg id="output" role="img" aria-label="Good parts counted and possible over the shift"></svg>
+    </section>
+
+    <section>
+      <h2>Check it yourself</h2>
+      <p class="note">The certificate lists every claim with the PLC samples it rests on. A separate program checks it: <code>python -m oee_monitor.explain.verify certificate.json samples.csv</code></p>
+      <button id="certificate" type="button">Download certificate</button> <button id="samples" type="button">Download samples</button>
+    </section>
+  </div>
+  <div id="tip" hidden></div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const STATES = {
+  run: ["Running", "var(--run)"], wait: ["Waiting", "var(--wait)"],
+  stop: ["Stopped", "var(--stop)"], unobserved: ["No data", "url(#hatch)"],
+};
+let data = null, now = 0, timer = null;
+
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const svg = (tag, attributes, text) => {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const clock = (t, seconds) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }) });
+const whole = n => Math.round(n).toLocaleString();
+
+async function get(path, query) {
+  const url = path + (query ? "?" + new URLSearchParams(query) : "");
+  const response = await fetch(url, { headers: { "X-API-Key": $("key").value } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : `The server answered ${response.status}.`);
+  }
+  return response;
+}
+const period = () => ({ start: new Date($("from").value).toISOString(), end: new Date($("to").value).toISOString() });
+const local = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+
+async function loadLines(wanted) {
+  if (!$("key").value) return;
+  const lines = await (await get("/lines")).json();
+  $("line").replaceChildren(...lines.map(l => el("option", { value: l.id, textContent: l.name })));
+  if (wanted) $("line").value = wanted;
+  sessionStorage.setItem("oee-key", $("key").value);
+}
+
+async function explain() {
+  $("status").textContent = "Working…";
+  try {
+    if (!$("line").value) await loadLines();
+    const p = period();
+    data = await (await get(`/lines/${$("line").value}/explanation`, p)).json();
+    history.replaceState(null, "", "#" + new URLSearchParams({ line: $("line").value, ...p }));
+    $("status").textContent = "";
+    $("result").hidden = false;
+    show();
+  } catch (error) {
+    $("status").textContent = error.message;
+    $("result").hidden = true;
+  }
+}
+
+function show() {
+  $("oee").textContent = (100 * data.oee).toFixed(1) + " %";
+  $("summary").textContent = data.summary;
+  $("warnings").hidden = !data.low_confidence;
+  $("warnings").textContent = "Low confidence. " + (data.warnings.join(". ") || `The line model is off by ${whole(Math.abs(data.model_error))} parts.`);
+  showCauses();
+  $("legend").replaceChildren(...Object.entries(STATES).map(([k, [name, fill]]) => {
+    const swatch = el("i");
+    swatch.style.background = k === "unobserved" ? "repeating-linear-gradient(45deg, var(--blind) 0 2px, transparent 2px 5px)" : fill;
+    return el("span", {}, swatch, name);
+  }));
+  const [a, b] = bounds();
+  $("time").max = b - a - 1;
+  drawChart();
+  drawOutput();
+  moveTo(a);
+}
+const bounds = () => [Date.parse(data.period_start) / 1000, Date.parse(data.period_end) / 1000];
+
+function showCauses() {
+  const widest = Math.max(...data.causes.map(c => c.parts), 1), points = data.ideal_parts ? 100 / data.ideal_parts : 0;
+  const rows = data.causes.filter(c => c.parts >= .5).map(c => {
+    const box = el("input", { type: "checkbox", checked: true, ariaLabel: c.description });
+    box.dataset.key = c.key;
+    const bar = el("i");
+    bar.style.width = 100 * Math.max(c.parts, 0) / widest + "%";
+    const text = el("td", {}, c.description);
+    if (c.masked_by) text.append(el("small", { textContent: `On its own, fixing this recovers only ${whole(Math.max(c.alone, 0))}: ${c.masked_by} limited the line at the same time.` }));
+    const row = el("tr", { className: "cause" }, el("td", {}, box), text, el("td", { className: "bar" }, bar),
+      el("td", { className: "num", textContent: whole(c.parts) }), el("td", { className: "num", textContent: c.oee_points.toFixed(1) }));
+    box.onchange = () => { row.classList.toggle("off", !box.checked); whatIf(); };
+    row.onmouseenter = () => mark(c.episodes);
+    row.onmouseleave = () => mark([]);
+    return row;
+  });
+  const rest = [["Start-up and stock in the buffers", data.structural], ["Error of the line model", data.model_error]];
+  const small = data.causes.filter(c => c.parts < .5).reduce((s, c) => s + c.parts, 0);
+  if (Math.abs(small) >= .5) rest.unshift(["Causes below half a part", small]);
+  for (const [name, parts] of rest) rows.push(el("tr", {}, el("td"), el("td", { textContent: name }), el("td"),
+    el("td", { className: "num", textContent: whole(parts) }), el("td", { className: "num", textContent: (parts * points).toFixed(1) })));
+  rows.push(el("tr", {}, el("td"), el("td", { textContent: "Whole loss" }), el("td"),
+    el("td", { className: "num", textContent: whole(data.lost_parts) }), el("td", { className: "num", textContent: (data.lost_parts * points).toFixed(1) })));
+  $("causes").replaceChildren(...rows);
+  whatIf();
+}
+
+function whatIf() {
+  const off = [...document.querySelectorAll("#causes input:not(:checked)")].map(b => b.dataset.key);
+  if (!data.what_if) { $("whatif").textContent = "There are too many causes to replay every combination."; return; }
+  if (!off.length) { $("whatif").textContent = ""; return; }
+  const mask = off.reduce((m, key) => m + 2 ** data.what_if.order.indexOf(key), 0);
+  const gain = data.what_if.parts[mask] - data.what_if.parts[0];
+  $("whatif").textContent = `Without ${off.length === 1 ? "this cause" : "these " + off.length + " causes"} the line would have made ${whole(gain)} more good parts, an OEE of ${(100 * (data.good_parts + gain) / data.ideal_parts).toFixed(1)} %.`;
+}
+
+const LEFT = 92, ROW = 58, BAR = 20;
+let x = null, chartBottom = 0;
+function timeAxis(node, width, bottom) {
+  const [a, b] = bounds();
+  const steps = [60, 300, 600, 900, 1800, 3600, 7200, 14400];
+  const step = steps.find(s => (b - a) / s <= width / 90) || 14400;
+  for (let t = Math.ceil(a / step) * step; t < b; t += step) {
+    node.append(svg("line", { x1: x(t), x2: x(t), y1: 0, y2: bottom, stroke: "var(--grid)" }));
+    node.append(svg("text", { x: x(t), y: bottom + 16, "text-anchor": "middle" }, clock(t)));
+  }
+}
+
+function drawChart() {
+  const node = $("chart"), width = node.clientWidth || 1000, [a, b] = bounds(), machines = data.shift.machines;
+  x = t => LEFT + (t - a) / (b - a) * (width - LEFT - 8);
+  chartBottom = machines.length * ROW - 14;
+  node.setAttribute("height", chartBottom + 24);
+  const hatch = svg("pattern", { id: "hatch", width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+  hatch.append(svg("rect", { width: 2, height: 5, fill: "var(--blind)" }));
+  const defs = svg("defs", {});
+  defs.append(hatch);
+  node.replaceChildren(defs);
+  timeAxis(node, width, chartBottom);
+  machines.forEach((m, i) => {
+    const y = i * ROW;
+    node.append(svg("text", { x: 0, y: y + 15, class: "name" }, m.name.length > 12 ? m.name.slice(0, 11) + "…" : m.name));
+    for (const [state, [, fill]] of Object.entries(STATES)) {
+      const d = m.segments.filter(s => s[2] === state).map(s => `M${x(s[0]).toFixed(1)} ${y}h${Math.max(x(s[1]) - x(s[0]), .6).toFixed(1)}v${BAR}H${x(s[0]).toFixed(1)}z`).join("");
+      if (d) node.append(svg("path", { d, fill }));
+    }
+    const buffer = data.shift.stock[i];
+    if (buffer) {
+      const top = y + BAR + 4, h = ROW - BAR - 12;
+      const at = (t, p) => `${x(t).toFixed(1)} ${(top + h * (1 - p / buffer.capacity)).toFixed(1)}`;
+      const line = data.shift.times.map((t, k) => at(t, buffer.parts[k])).join("L");
+      node.append(svg("path", { d: `M${line}L${x(b).toFixed(1)} ${top + h}L${x(a)} ${top + h}z`, fill: "var(--ink-2)", opacity: .1 }));
+      node.append(svg("path", { d: "M" + line, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5 }));
+      node.append(svg("text", { x: 0, y: top + h - 4 }, `buffer ${buffer.capacity}`));
+    }
+  });
+  node.append(svg("g", { id: "marks" }), svg("line", { id: "cursor", y1: -4, y2: chartBottom, stroke: "var(--ink)", "stroke-width": 1.5 }));
+  node.onmousemove = event => {
+    const t = timeAt(event), box = node.getBoundingClientRect();
+    const i = Math.floor((event.clientY - box.top) / ROW);
+    if (t === null || !machines[i]) { $("tip").hidden = true; return; }
+    const s = segment(i, t), buffer = data.shift.stock[i];
+    tip(event, `${machines[i].name}, ${clock(t, true)}: ${describe(s)}, ${clock(s[0], true)} to ${clock(s[1], true)}.` + (buffer ? ` ${Math.round(buffer.parts[index(t)])} parts behind it.` : ""));
+  };
+  node.onmouseleave = () => { $("tip").hidden = true; };
+  node.onclick = event => { const t = timeAt(event); if (t !== null) { pause(); moveTo(t); } };
+}
+const describe = s => STATES[s[2]][0].toLowerCase() + (s[2] === "stop" ? (s[3] ? ` with code ${s[3]}` : " without a code") : "");
+const segment = (i, t) => data.shift.machines[i].segments.find(s => t < s[1]) || data.shift.machines[i].segments.at(-1);
+const index = t => { const [a, b] = bounds(), n = data.shift.times.length; return Math.max(0, Math.min(n - 1, Math.floor((t - a) / (b - a) * n))); };
+function timeAt(event) {
+  const [a, b] = bounds(), px = event.clientX - event.currentTarget.getBoundingClientRect().left;
+  const t = a + (px - LEFT) / (x(b) - LEFT) * (b - a);
+  return t >= a && t < b ? t : null;
+}
+function tip(event, text) {
+  const node = $("tip");
+  node.textContent = text;
+  node.hidden = false;
+  node.style.left = Math.min(event.clientX + 14, innerWidth - 300) + "px";
+  node.style.top = event.clientY + 16 + "px";
+}
+function mark(episodes) {
+  const names = data.shift.machines.map(m => m.name);
+  $("marks").replaceChildren(...episodes.filter(e => e[0]).map(([m, a, b]) => svg("rect", {
+    x: x(a) - 1, y: names.indexOf(m) * ROW - 3, width: Math.max(x(b) - x(a), 1) + 2, height: BAR + 6, fill: "none", stroke: "var(--ink)", "stroke-width": 2, rx: 3 })));
+}
+
+function drawOutput() {
+  const node = $("output"), width = node.clientWidth || 1000, height = 190, shift = data.shift, [, b] = bounds();
+  const top = Math.max(...shift.ideal, 1), y = p => height - p / top * (height - 14);
+  const rough = top / 4, unit = 10 ** Math.floor(Math.log10(rough)), step = [1, 2, 5, 10].map(k => k * unit).find(s => s >= rough);
+  node.setAttribute("height", height + 24);
+  node.replaceChildren();
+  for (let p = 0; p <= top; p += step) {
+    node.append(svg("line", { x1: LEFT, x2: x(b), y1: y(p), y2: y(p), stroke: p ? "var(--grid)" : "var(--axis)" }));
+    node.append(svg("text", { x: LEFT - 8, y: y(p) + 4, "text-anchor": "end" }, whole(p)));
+  }
+  timeAxis(node, width, height);
+  const path = values => "M" + shift.times.map((t, k) => `${x(t).toFixed(1)} ${y(values[k]).toFixed(1)}`).join("L");
+  node.append(svg("path", { d: path(shift.ideal), fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
+  node.append(svg("path", { d: path(shift.good), fill: "none", stroke: "var(--good)", "stroke-width": 2, "stroke-linejoin": "round" }));
+  const end = shift.times.length - 1;
+  node.append(svg("text", { x: x(shift.times[end]) - 6, y: y(shift.ideal[end]) - 2, "text-anchor": "end", class: "name" }, `possible ${whole(data.ideal_parts)}`));
+  node.append(svg("text", { x: x(shift.times[end]) - 6, y: Math.min(y(shift.good[end]) + 44, height - 6), "text-anchor": "end", class: "name" }, `counted ${whole(data.good_parts)}`));
+  node.onmousemove = event => {
+    const t = timeAt(event);
+    if (t === null) { $("tip").hidden = true; return; }
+    const k = index(t);
+    tip(event, `${clock(t)}: ${whole(shift.good[k])} counted, ${whole(shift.ideal[k])} possible`);
+  };
+  node.onmouseleave = () => { $("tip").hidden = true; };
+}
+
+function moveTo(t) {
+  if (t !== now) $("why").hidden = true;
+  now = t;
+  const [a] = bounds();
+  $("time").value = t - a;
+  $("clock").textContent = clock(t, true);
+  $("cursor").setAttribute("x1", x(t));
+  $("cursor").setAttribute("x2", x(t));
+  const parts = [];
+  data.shift.machines.forEach((m, i) => {
+    const s = segment(i, t), station = el("button", { type: "button", className: "station" }, m.name, el("small", { textContent: describe(s) }));
+    station.style.borderTopColor = s[2] === "unobserved" ? "var(--blind)" : STATES[s[2]][1];
+    station.onclick = () => why(m.name);
+    parts.push(station);
+    const buffer = data.shift.stock[i];
+    if (buffer) {
+      const level = buffer.parts[index(t)], fill = el("i");
+      fill.style.width = 100 * level / buffer.capacity + "%";
+      parts.push(el("div", { className: "stock" }, `${Math.round(level)} parts`, el("b", {}, fill)));
+    }
+  });
+  $("flow").replaceChildren(...parts);
+}
+async function why(machine) {
+  pause();
+  try {
+    const steps = await (await get(`/lines/${$("line").value}/explanation/trace`, { ...period(), machine, at: new Date(now * 1000).toISOString() })).json();
+    $("why").replaceChildren(...steps.map(s => el("li", {}, `${s.machine} ${s.reason}`, el("small", { textContent: `${clock(s.start, true)} to ${clock(s.end, true)}` }))));
+    $("why").hidden = false;
+  } catch (error) { $("status").textContent = error.message; }
+}
+function pause() { clearInterval(timer); timer = null; $("play").textContent = "Play"; }
+$("play").onclick = () => {
+  if (timer) return pause();
+  const [a, b] = bounds();
+  if (now >= b - 2) moveTo(a);
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { const t = now + (b - a) / 600; if (t >= b - 1) pause(); else moveTo(t); }, 100);
+};
+$("time").oninput = () => { pause(); moveTo(bounds()[0] + Number($("time").value)); };
+async function download(path, name) {
+  try {
+    const link = el("a", { href: URL.createObjectURL(await (await get(path, period())).blob()), download: name });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) { $("status").textContent = error.message; }
+}
+$("certificate").onclick = () => download(`/lines/${$("line").value}/explanation/certificate`, "certificate.json");
+$("samples").onclick = () => download(`/lines/${$("line").value}/samples.csv`, "samples.csv");
+$("ask").onsubmit = event => { event.preventDefault(); explain(); };
+$("key").onchange = () => loadLines().catch(error => { $("status").textContent = error.message; });
+addEventListener("resize", () => { if (data) { drawChart(); drawOutput(); moveTo(now); } });
+
+const given = new URLSearchParams(location.hash.slice(1));
+$("key").value = sessionStorage.getItem("oee-key") || "";
+$("to").value = local(given.has("end") ? Date.parse(given.get("end")) : Date.now());
+$("from").value = local(given.has("start") ? Date.parse(given.get("start")) : Date.now() - 8 * 3600e3);
+loadLines(given.get("line")).then(() => { if (given.has("start") && $("key").value) explain(); }).catch(() => {});
+</script>
+</body>
+</html>

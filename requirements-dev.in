@@ -1,5 +1,6 @@
 -r requirements.in
 -c requirements.txt
+hypothesis>=6.100
 pytest>=8.0
 httpx>=0.27
 ruff>=0.6

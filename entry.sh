@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 COMPOSE="docker compose"
+FACTORY="docker compose -f docker-compose.yml -f docker-compose.factory.yml"
 VENV="$ROOT/.venv"
 
 log()  { printf '\033[1;34m[entry]\033[0m %s\n' "$*"; }
@@ -20,6 +21,20 @@ ensure_env() {
     log "Created .env with generated secrets"
   fi
 }
+
+# The live factory needs two more secrets. An .env from an earlier version does not have them.
+ensure_factory_env() {
+  ensure_env
+  local name
+  for name in GATEWAY_API_KEY GATEWAY_DB_PASSWORD; do
+    grep -qE "^$name=.+" .env || printf '%s=%s\n' "$name" "$(python3 -c 'import secrets;print(secrets.token_hex(24))')" >> .env
+  done
+}
+
+# Includes the live factory if it has ever been started.
+all_services() { if [[ -n "$(env_value GATEWAY_API_KEY)" ]]; then echo "$FACTORY"; else echo "$COMPOSE"; fi; }
+
+env_value() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2-; }
 
 ensure_venv() {
   if [[ ! -d "$VENV" ]]; then
@@ -49,6 +64,8 @@ Run (Docker)
   migrate      Apply database migrations inside the api container
   health       Query the API health endpoints
   simulate     Run a full-day simulation and print an OEE report
+  demo         Start the stack, simulate a shift with faults and explain it
+  factory      Start the stack with a live simulated line behind the telemetry gateway
   seed         Seed demo lines/machines/shifts via the API
 
 Develop (local)
@@ -66,7 +83,18 @@ EOF
 cmd_setup()   { ensure_env; ensure_venv; log "Setup complete"; }
 cmd_build()   { ensure_env; $COMPOSE build; }
 cmd_up()      { ensure_env; $COMPOSE up -d --build; log "API: http://localhost:${API_PORT:-8004}/docs"; }
-cmd_down()    { $COMPOSE down; }
+cmd_demo()    {
+  ensure_env; $COMPOSE up -d --build --wait
+  local url; url="http://localhost:$(env_value API_PORT)"
+  $COMPOSE exec -T -e PUBLIC_URL="$url" api python -m oee_monitor.plant.demo
+  log "The page asks for the API key: it is API_KEY in .env"
+}
+cmd_factory() {
+  ensure_factory_env; $FACTORY up -d --build
+  log "Live line: http://localhost:$(env_value API_PORT)/explain (API_KEY is in .env)"
+  log "Give it about 5 minutes, then choose the last few minutes as the period."
+}
+cmd_down()    { $(all_services) down; }
 cmd_restart() { $COMPOSE restart; }
 cmd_logs()    { $COMPOSE logs -f "$@"; }
 cmd_ps()      { $COMPOSE ps; }
@@ -97,7 +125,7 @@ cmd_lock() {
 }
 cmd_format() { ensure_venv; ruff check --fix src tests; ruff format src tests; }
 cmd_clean()  {
-  $COMPOSE down -v --remove-orphans 2>/dev/null || true
+  $(all_services) down -v --remove-orphans 2>/dev/null || true
   rm -rf .venv .pytest_cache .ruff_cache reports dev.db
   find . -name __pycache__ -type d -prune -exec rm -rf {} +
   log "Clean complete"
