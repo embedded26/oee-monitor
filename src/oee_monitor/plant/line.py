@@ -12,6 +12,7 @@ without it is the effect of that fault and not of luck.
 from __future__ import annotations
 
 import random
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -34,6 +35,7 @@ STOPPED, SUSPENDED, EXECUTE, ABORTED, HELD = 2, 5, 6, 9, 11
 WAIT_REPORT_DELAY_S = 2.0
 HEARTBEAT_S = 5.0
 _BLOCK = 4096
+_JAM_HORIZON_S = 24 * 3600.0
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,8 @@ class MachineConfig:
     scrap: float = 0.002
     noise: float = 0.05  # relative standard deviation of the cycle time
     counter_bits: int = 32
+    transit_s: float = 0.0  # travel time of a part to the next machine
+    jams_per_hour: float = 0.0  # short stops without a code that every real line has
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,12 @@ class _Machine:
         self.scrap: list[tuple[float, float, float]] = []
         self.false_wait: list[tuple[float, float]] = []
         self.resets: list[float] = []
+        if config.jams_per_hour > 0:
+            t = rng.expovariate(config.jams_per_hour / 3600)
+            while t < _JAM_HORIZON_S:
+                end = t + rng.uniform(4.0, 15.0)
+                self.stops.append((t, end, HELD, 0))
+                t = end + rng.expovariate(config.jams_per_hour / 3600)
 
 
 def _active(windows: Sequence[tuple[float, float]], t: float) -> bool:
@@ -108,7 +118,10 @@ class PlantLine:
         self.dt = step_s
         self.now = 0.0
         self.machines = [_Machine(m, config.seed) for m in config.machines]
-        self.buffers = [round(m.buffer_after * config.initial_fill) for m in config.machines[:-1]]
+        # Each buffer holds the times from which its parts can be taken.
+        self.buffers = [
+            deque([0.0] * round(m.buffer_after * config.initial_fill)) for m in config.machines[:-1]
+        ]
         self.supply_out: list[tuple[float, float]] = []
         self.outfeed_blocked: list[tuple[float, float]] = []
         self.utility_drops: list[UtilityDrop] = []
@@ -204,10 +217,10 @@ class PlantLine:
         if i == 0:
             if _active(self.supply_out, t):
                 return False
-        elif self.buffers[i - 1] <= 0:
+        elif not self.buffers[i - 1] or self.buffers[i - 1][0] > t:
             return False
         else:
-            self.buffers[i - 1] -= 1
+            self.buffers[i - 1].popleft()
         gauss, _ = m.draws.get(m.made)
         # The configured cycle time is the ideal one, so real cycles are never much faster.
         work = m.config.cycle_s * max(0.98, 1.0 + m.config.noise * (gauss + 0.2))
@@ -238,10 +251,10 @@ class PlantLine:
         if i == len(self.machines) - 1:
             if _active(self.outfeed_blocked, t):
                 return False
-        elif self.buffers[i] >= m.config.buffer_after:
+        elif len(self.buffers[i]) >= m.config.buffer_after:
             return False
         else:
-            self.buffers[i] += 1
+            self.buffers[i].append(t + m.config.transit_s)
         m.finished = False
         m.good += 1
         m.good_total = (m.good_total + 1) % m.modulus
