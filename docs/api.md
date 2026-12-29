@@ -1,7 +1,7 @@
 # API Reference
 
 Base URL: `http://localhost:8004` (default; see `.env` → `API_PORT`).
-Every endpoint except `/health/*` requires the header `X-API-Key: <key>`.
+Every endpoint except `/health/*` and the empty page `/explain` requires the header `X-API-Key: <key>`.
 Interactive docs: `GET /docs` (Swagger UI), `GET /redoc`.
 
 All timestamps are ISO 8601. Any offset is accepted and converted to UTC, which is also
@@ -23,7 +23,7 @@ how responses are returned. Shift and break times are UTC. All ratios
 | GET | `/lines` | List lines |
 | GET | `/lines/{line_id}` | Get a line |
 | DELETE | `/lines/{line_id}` | Delete a line (cascades to its machines, events, calendar) |
-| POST | `/lines/{line_id}/machines` | Create a machine (`name`, `ideal_cycle_time_s`, `enabled`) |
+| POST | `/lines/{line_id}/machines` | Create a machine (`name`, `ideal_cycle_time_s`, `enabled`, and for explanations `position`, `buffer_after`, `travel_s`) |
 | GET | `/lines/{line_id}/machines` | List a line's machines |
 | GET | `/lines/machines/{machine_id}` | Get a machine |
 | PATCH | `/lines/machines/{machine_id}` | Update `ideal_cycle_time_s` and/or `enabled` |
@@ -100,6 +100,24 @@ outside it, such as in overtime; they do not affect the ratios.
 |---|---|---|
 | GET | `/downtime/machines/{machine_id}/pareto` | Downtime Pareto for a machine. Required `start`, `end`; optional `top_n` |
 | GET | `/reliability/machines/{machine_id}/mtbf-mttr` | MTBF/MTTR for a machine. Required `start`, `end`; optional `failure_reasons` (CSV, defaults to `breakdown`) |
+
+## Signals and explanations
+
+See [explain/README.md](explain/README.md) for how to use these and read the result.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/lines/{line_id}/conditions` | Name a signal that several machines depend on: `signal`, `low` and/or `high`, `affects`, optional `fault_codes` |
+| GET | `/lines/{line_id}/conditions` | List the conditions of a line |
+| POST | `/lines/{line_id}/samples` | Store up to 10,000 raw samples: `signal`, `ts`, `value`. Known samples are skipped. Send them oldest first: later ones for an earlier time do not reach the state and count events |
+| GET | `/lines/{line_id}/samples.csv` | The samples behind an explanation of the same period |
+| GET | `/lines/{line_id}/explanation` | What the line lost and why |
+| GET | `/lines/{line_id}/explanation/certificate` | The same with its evidence, for `oee_monitor.explain.verify` |
+| GET | `/lines/{line_id}/explanation/trace` | Why a `machine` was not producing at a moment (`at`), followed to the origin |
+| GET | `/explain` | Page that replays a shift. It holds no data and asks for the API key |
+
+All `GET` endpoints for a period need `start` and `end`, at most 24 hours apart. `409` means that the
+line cannot be explained: no machine has a `position`, or no signals are stored for the period.
 
 ## Threshold rules and findings
 

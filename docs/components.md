@@ -21,6 +21,7 @@ src/oee_monitor/
       oee.py                        OEE queries (machine, line)
       reliability.py                 Downtime Pareto, MTBF/MTTR
       findings.py                     Threshold rule CRUD, findings
+      explain.py                      Signals, conditions, explanations, page
   services/
     calendar.py                Shift/planned-window interval arithmetic
     state_intervals.py          StateEvent rows -> concrete intervals
@@ -29,6 +30,22 @@ src/oee_monitor/
     mtbf_mttr.py                   Reliability metrics
     findings.py                     Threshold rule evaluation
     simulator.py                     Full-day demo data + report
+    signals.py                       Stores raw samples, derives state and count events
+    explanations.py                  Connects the engine to the database
+  explain/                 The engine. Knows neither the database nor the API
+    signals.py               Counter wraps and restarts, silent machines
+    timeline.py              Each second of each machine is in one state
+    flow.py                  Parts between machines, rebuilt from the counters
+    disturbances.py          What each machine did by itself
+    twin.py                  Line model, replayed without any set of causes
+    attribution.py           Shapley split
+    engine.py                Runs the steps above
+    replay.py                Follows a wait to its origin; data for the page
+    certificate.py           Writes a result down with its evidence
+    verify.py                Checks a certificate; imports none of the above
+  plant/                   Simulated line for demo, tests and benchmark
+  gateway_sync.py          Copies signals from the telemetry gateway
+  web/explain.html         The page
   timeutil.py               UTC-normalization helper (SQLite has no native tz)
 ```
 
@@ -39,6 +56,9 @@ api.routes.* --> services.* --> db.models
 api.routes.* --> schemas (request/response shaping)
 services.*   --> db.models, timeutil
 main         --> api.routes.*, config, logging_config
+services.explanations --> explain.*
+explain.*    --> nothing else in the package; verify --> standard library only
+plant.*      --> never explain.*, and the other way round (checked by a test)
 ```
 
 Routes never touch the ORM directly for anything analytical -- they load the

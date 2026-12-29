@@ -35,7 +35,16 @@ any other command passed to it.
 | db | postgres:16-alpine | -- | `pg_isready` |
 | api | local build | 8004 | `/health/live` |
 
-There is no separate worker service (see [ADR-0003](adr/0003-no-separate-worker-process.md)):
+`./entry.sh factory` adds the services of `docker-compose.factory.yml`:
+
+| Service | Image | What it does |
+|---|---|---|
+| plant | local build | Simulated line, readable over Modbus TCP on port 5020 inside the network |
+| gateway-db, gateway-api, gateway-worker | postgres, `industrial-telemetry-gateway` | Polls the plant and keeps the history |
+| setup | local build | Registers the line here and in the gateway, then exits |
+| sync | local build | Copies new signals from the gateway into this service |
+
+The API itself needs no worker service (see [ADR-0003](adr/0003-no-separate-worker-process.md)):
 every calculation is a pure, on-demand read computed at request time. The
 full-day simulator (`./entry.sh simulate`) runs locally against SQLite rather
 than as a long-lived container service, since it is a one-shot demo/report
@@ -51,6 +60,10 @@ generator, not something that should run continuously in production.
 | `API_KEY` | -- | Required `X-API-Key` header value for every non-health endpoint (min 8 chars) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | -- | Database credentials |
 | `DATABASE_URL` | built in compose | SQLAlchemy URL (`sqlite:///...` for local dev) |
+| `GATEWAY_URL`, `GATEWAY_API_KEY` | -- | Telemetry gateway to copy signals from; only used by the sync |
+| `GATEWAY_INTERVAL_S` | 5.0 | Seconds between two rounds of the sync |
+| `GATEWAY_DB_PASSWORD` | -- | Database password of the gateway in `docker-compose.factory.yml` |
+| `GATEWAY_IMAGE` | released image | Use another build of the gateway |
 | `ROLLING_WINDOW_HOURS` | 8.0 | Default window used when seeding threshold rules |
 | `DEFAULT_OEE_THRESHOLD` | 0.60 | Default OEE alert threshold used by the seed script |
 | `DEFAULT_AVAILABILITY_THRESHOLD` | 0.70 | Default Availability alert threshold used by the seed script |

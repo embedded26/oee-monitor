@@ -64,7 +64,7 @@ Roll back by redeploying the previous tag and running
 
 | Load | Approach |
 |---|---|
-| High ingestion rate | Scale `api` replicas behind the proxy (stateless, no in-memory cache) |
+| High ingestion rate | Scale `api` replicas behind the proxy. Raw signals of one line are stored by one writer at a time |
 | Many concurrent OEE queries over long windows | Read replica for reporting queries; or a materialized daily-rollup table (not shipped by default -- see [architecture.md](architecture.md#extensions)) |
 | Very long event history | Partition `state_events`/`count_events` by month on PostgreSQL |
 

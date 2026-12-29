@@ -29,6 +29,11 @@ sensitive, so it is still treated as a protected asset.
   interpolation).
 - Dependabot updates for pip packages, GitHub Actions and base images.
 
+- The page `/explain` holds no data. It keeps the API key in `sessionStorage`, so the key is gone when
+  the tab is closed, and its content security policy allows connections to this service only.
+- The sync only reads from the gateway. The simulated plant has no write function and is not published
+  to the host.
+
 ## Hardening checklist for production
 
 - [ ] Generate a long `API_KEY` (`openssl rand -hex 32`) and rotate it

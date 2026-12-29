@@ -6,6 +6,13 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Explanations of a line's loss: `GET /lines/{id}/explanation` splits the lost parts between the causes, with a trace to the origin of a wait and a page that replays the shift.
+- A certificate for each explanation, and a verifier that checks it without the engine.
+- Raw signals (`POST /lines/{id}/samples`), from which state and count events are derived.
+- `gateway_sync`, which copies signals from the industrial telemetry gateway.
+- A simulated line with injected faults, `./entry.sh demo` and `./entry.sh factory`, and an accuracy benchmark.
+
 ## [0.1.0] - 2026-12-28
 First tagged release.
 

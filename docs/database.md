@@ -3,7 +3,8 @@
 PostgreSQL in production (via `psycopg`), SQLite for local development and
 the test suite -- the same SQLAlchemy 2.0 models and Alembic migrations run
 against both. Every table except `alembic_version` is created by
-`migrations/versions/0001_initial.py`.
+`migrations/versions/0001_initial.py`, except `signal_samples` and
+`line_conditions`, which `0003_signals.py` adds.
 
 ## Entity-relationship diagram
 
@@ -12,6 +13,8 @@ erDiagram
     LINE ||--o{ MACHINE : has
     LINE ||--o{ SHIFT_PATTERN : schedules
     LINE ||--o{ PLANNED_WINDOW : excludes
+    LINE ||--o{ LINE_CONDITION : "depends on"
+    LINE ||--o{ SIGNAL_SAMPLE : records
     MACHINE ||--o{ STATE_EVENT : reports
     MACHINE ||--o{ COUNT_EVENT : reports
     MACHINE ||--o{ THRESHOLD_RULE : monitored_by
@@ -30,6 +33,26 @@ erDiagram
         string name
         float ideal_cycle_time_s
         bool enabled
+        int position
+        int buffer_after
+        float travel_s
+        datetime projected_until
+    }
+    LINE_CONDITION {
+        int id PK
+        int line_id FK
+        string signal
+        float low
+        float high
+        json affects
+        json fault_codes
+    }
+    SIGNAL_SAMPLE {
+        int id PK
+        int line_id FK
+        string signal
+        datetime ts
+        float value
     }
     PRODUCT {
         int id PK
@@ -108,6 +131,8 @@ erDiagram
 | `planned_windows` | Recurring breaks or one-off maintenance windows | `recurrence='daily'` requires `start_time`/`end_time`; `='once'` requires `start_at`/`end_at` |
 | `threshold_rules` | Rolling-window alerting rules | |
 | `findings` | Alert history (open/resolved) | |
+| `signal_samples` | Raw PLC readings, the evidence of explanations | `(line_id, signal, ts)` unique, so sending twice is harmless |
+| `line_conditions` | Shared conditions such as air pressure, with limits | `(line_id, signal)` unique |
 
 ## Indexes
 
@@ -128,6 +153,10 @@ a new event rather than an edit to history (mirroring how a real SCADA
 historian is used). See [ADR-0001](adr/0001-event-sourced-not-precomputed.md).
 
 ## Retention
+
+`signal_samples` grows by far the fastest: about 6,000 rows per hour for a line of four machines. Old
+rows can be deleted by `ts`. Explanations of that time are then no longer possible, while the reports
+still are, because state and count events were derived from the samples.
 
 No automatic retention/archival job ships in this project (out of scope --
 see [requirements.md](requirements.md)); for a long-lived deployment, cold

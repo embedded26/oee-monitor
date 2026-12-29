@@ -11,6 +11,7 @@ from oee_monitor import __version__
 from oee_monitor.api.deps import require_api_key
 from oee_monitor.api.routes import (
     events,
+    explain,
     findings,
     health,
     lines,
@@ -58,11 +59,13 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": "internal server error"}, status_code=500)
 
     app.include_router(health.router)
+    app.include_router(explain.page_router)
     secured = [Depends(require_api_key)]
     app.include_router(lines.router, dependencies=secured)
     app.include_router(products.router, dependencies=secured)
     app.include_router(shifts.router, dependencies=secured)
     app.include_router(events.router, dependencies=secured)
+    app.include_router(explain.router, dependencies=secured)
     app.include_router(oee.router, dependencies=secured)
     app.include_router(reliability.router, dependencies=secured)
     app.include_router(findings.router, dependencies=secured)
