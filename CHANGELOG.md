@@ -27,11 +27,25 @@ All notable changes are documented here. The format follows
 - Containers of this project run without extra Linux rights, and their logs are limited to 50 MB each.
 - `X-Request-ID` is kept only if it has at most 64 letters, digits, dots, dashes or underscores.
 - The image and CI use Python 3.15.
+- State and count events more than 5 minutes in the future are refused, as samples already were.
+  A state from a wrong clock would hide the real ones.
+- Shift and break times with an offset (`06:00+02:00`) are refused. The offset was ignored.
+- Limits: `window_hours` up to one leap year, cycle times up to one day, a count up to one billion, and periods
+  from 1970 on.
 
 ### Fixed
 - `./entry.sh setup` repeats an installation that was interrupted, and installs new package versions after an update.
 - Signals that arrive late or out of order also correct the state and count events. Before, up to half of the parts could be missing from OEE.
 - Ids of raw signals are 64-bit. Signals that are sent again use up ids too, so 32 bits would have lasted about 200 days for ten lines.
+- Another `API_PORT` in `.env` moved the port inside the container too, so nothing answered.
+- Input that the service cannot use gets a clear 401, 413 or 422 instead of a 500: ids above 32 bits,
+  text with NUL characters, NaN and infinity, API keys that are not ASCII.
+- The size of a request body is limited before the key is checked.
+- A database host that vanished is noticed after 15 seconds, also on an open connection.
+- Null for a field of a machine that cannot be empty gave a 500 on update.
+- Two evaluations at the same time could open the same finding twice, and every later one then failed.
+  The same happened with a rule whose window was longer than a computer can count.
+- `weekdays` with repeated days could be too long for the database.
 
 ## [0.1.0] - 2026-12-28
 First tagged release.

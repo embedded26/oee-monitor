@@ -16,4 +16,7 @@ from datetime import UTC, datetime
 def as_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError:  # the first or last hours that a datetime can hold
+        raise ValueError("timestamp is out of range") from None

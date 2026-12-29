@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from oee_monitor.db.models import Finding, Machine, ThresholdRule
+from oee_monitor.schemas import MAX_WINDOW_HOURS
 from oee_monitor.services.oee import compute_machine_oee
 
 
@@ -24,17 +25,19 @@ def _metric_value(result, metric: str) -> float:
 def evaluate_rule(
     db: Session, rule: ThresholdRule, machine: Machine, now: datetime
 ) -> Finding | None:
-    window_start = now - timedelta(hours=rule.window_hours)
+    window_start = now - timedelta(hours=min(rule.window_hours, MAX_WINDOW_HOURS))
     result = compute_machine_oee(db, machine, window_start, now)
     value = _metric_value(result, rule.metric)
 
-    open_finding = db.execute(
-        select(Finding).where(
+    open_finding = db.scalars(
+        select(Finding)
+        .where(
             Finding.machine_id == machine.id,
             Finding.rule_id == rule.id,
             Finding.status == "open",
         )
-    ).scalar_one_or_none()
+        .order_by(Finding.id)
+    ).first()
 
     if value < rule.threshold:
         if open_finding is not None:
@@ -63,7 +66,13 @@ def evaluate_rule(
 def evaluate_all_rules(db: Session, now: datetime | None = None) -> list[Finding]:
     now = now or datetime.now(UTC)
     results: list[Finding] = []
-    rules = db.execute(select(ThresholdRule).where(ThresholdRule.enabled.is_(True))).scalars().all()
+    # Locked, so that two evaluations at the same time do not both open a finding.
+    rules = db.scalars(
+        select(ThresholdRule)
+        .where(ThresholdRule.enabled.is_(True))
+        .order_by(ThresholdRule.id)
+        .with_for_update()
+    ).all()
     for rule in rules:
         machine = db.get(Machine, rule.machine_id)
         if machine is None or not machine.enabled:

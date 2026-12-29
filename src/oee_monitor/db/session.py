@@ -19,6 +19,16 @@ def get_engine() -> Engine:
         kwargs: dict = {"pool_pre_ping": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False}
+        else:
+            # Without limits, a database host that vanished would block the caller for minutes:
+            # connect_timeout for a new connection, the rest for one that is already open.
+            kwargs["connect_args"] = {
+                "connect_timeout": 5,
+                "tcp_user_timeout": 15_000,
+                "keepalives_idle": 10,
+                "keepalives_interval": 5,
+                "keepalives_count": 3,
+            }
         _engine = create_engine(url, **kwargs)
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine

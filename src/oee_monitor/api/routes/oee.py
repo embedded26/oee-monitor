@@ -22,7 +22,8 @@ def _resolve_period(
         # From midnight to midnight at the plant, which is not always 24 hours.
         zone = ZoneInfo(line.timezone)
         start = datetime.combine(day, time.min, tzinfo=zone)
-        end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+        next_day = day + timedelta(days=1) if day < date.max else day
+        end = datetime.combine(next_day, time.min, tzinfo=zone)
     if start is None or end is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "provide either 'day' or both 'start' and 'end'"
