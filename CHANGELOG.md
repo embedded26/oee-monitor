@@ -17,6 +17,9 @@ All notable changes are documented here. The format follows
 - Each line has a `timezone`. Shift times, break times and `day` are local to it, including changes to and from daylight saving time. `PATCH /lines/{id}` sets it; lines without one stay on UTC.
 - `SIGNAL_RETENTION_DAYS` deletes old raw signals, hourly in the sync or with `python -m oee_monitor.purge`.
 
+### Changed
+- The image and CI use Python 3.15.
+
 ### Fixed
 - Signals that arrive late or out of order also correct the state and count events. Before, up to half of the parts could be missing from OEE.
 - Ids of raw signals are 64-bit. Signals that are sent again use up ids too, so 32 bits would have lasted about 200 days for ten lines.
