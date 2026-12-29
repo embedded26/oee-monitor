@@ -150,14 +150,14 @@ cmd_test() {
   PYTHONPATH="$ROOT/src" pytest --cov=src/oee_monitor --cov-report=term-missing \
     --cov-report=xml:reports/coverage.xml --junitxml=reports/junit.xml "$@"
 }
-cmd_lint()   { ensure_venv; ruff check src tests benchmarks; ruff format --check src tests benchmarks; mypy; }
+cmd_lint()   { ensure_venv; ruff check src tests benchmarks scripts; ruff format --check src tests benchmarks scripts; mypy; }
 cmd_lock() {
   command -v uv >/dev/null || die "uv is required: https://docs.astral.sh/uv/"
   local f; for f in requirements requirements-dev; do
     uv pip compile --quiet --universal --python-version 3.11 --generate-hashes "$f.in" -o "$f.txt" "$@"
   done
 }
-cmd_format() { ensure_venv; ruff check --fix src tests benchmarks; ruff format src tests benchmarks; }
+cmd_format() { ensure_venv; ruff check --fix src tests benchmarks scripts; ruff format src tests benchmarks scripts; }
 cmd_clean()  {
   $(all_services) down -v --remove-orphans 2>/dev/null || true
   rm -rf .venv .pytest_cache .ruff_cache reports dev.db

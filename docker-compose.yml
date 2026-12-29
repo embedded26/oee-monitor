@@ -1,11 +1,19 @@
 name: oee-monitor
 
+# Docker keeps every log line unless a limit is set, until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 x-app: &app
   build: .
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   restart: unless-stopped
+  logging: *logging
   depends_on:
     db:
       condition: service_healthy
@@ -22,6 +30,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    logging: *logging
 
   api:
     <<: *app

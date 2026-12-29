@@ -15,6 +15,7 @@ line, in its `timezone` (default UTC). All ratios
 |---|---|---|
 | GET | `/health/live` | Liveness probe; always 200 if the process is up |
 | GET | `/health/ready` | Readiness probe; 503 if the database is unreachable |
+| GET | `/metrics` | Request counts, durations and process figures in the Prometheus format; needs the API key |
 
 ## Lines and machines
 
