@@ -6,6 +6,8 @@ from fastapi import HTTPException, status
 
 from oee_monitor.timeutil import as_utc
 
+EARLIEST = datetime(1970, 1, 1, tzinfo=UTC)
+
 
 def elapsed_period(start: datetime, end: datetime) -> tuple[datetime, datetime]:
     """Return the period in UTC, cut off at the current time.
@@ -14,7 +16,12 @@ def elapsed_period(start: datetime, end: datetime) -> tuple[datetime, datetime]:
     happened yet would otherwise be reported as run time or downtime. A period that lies
     wholly in the future has zero length.
     """
-    start, end = as_utc(start), as_utc(end)
+    try:
+        start, end = as_utc(start), as_utc(end)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    if start < EARLIEST:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "start must not be before 1970")
     if end <= start:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "end must be after start")
     return start, max(start, min(end, datetime.now(UTC)))

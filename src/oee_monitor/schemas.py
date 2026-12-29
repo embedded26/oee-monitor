@@ -1,6 +1,6 @@
 """Pydantic request/response models with validation rules."""
 
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import available_timezones
 
@@ -22,6 +22,28 @@ Metric = Literal["oee", "availability", "performance", "quality"]
 # SQLite drops the offset when it stores a timestamp, so convert to UTC before that.
 UtcDatetime = Annotated[datetime, AfterValidator(as_utc)]
 
+CLOCK_TOLERANCE = timedelta(minutes=5)
+MAX_COUNT = 1_000_000_000
+MAX_WINDOW_HOURS = 8784  # a leap year
+
+
+def _not_in_the_future(ts: datetime) -> datetime:
+    # The newest state is taken to last until now, so one from a wrong clock would hide the rest.
+    if ts > datetime.now(UTC) + CLOCK_TOLERANCE:
+        raise ValueError("ts is in the future, check the clock")
+    return ts
+
+
+def _wall_clock(value: time) -> time:
+    if value.tzinfo is not None:
+        raise ValueError("must not have an offset, the time zone of the line applies")
+    return value
+
+
+EventTime = Annotated[UtcDatetime, AfterValidator(_not_in_the_future)]
+WallTime = Annotated[time, AfterValidator(_wall_clock)]
+CycleTime = Annotated[float, Field(gt=0, le=86_400)]
+
 
 def _validate_weekdays(value: str) -> str:
     parts = [p.strip() for p in value.split(",") if p.strip() != ""]
@@ -30,7 +52,7 @@ def _validate_weekdays(value: str) -> str:
     for p in parts:
         if not p.isdigit() or not 0 <= int(p) <= 6:
             raise ValueError("weekdays must be comma-separated integers 0-6")
-    return ",".join(parts)
+    return ",".join(dict.fromkeys(str(int(p)) for p in parts))
 
 
 # --------------------------------------------------------------------------- lines & machines
@@ -65,7 +87,7 @@ class LineOut(BaseModel):
 
 class MachineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
-    ideal_cycle_time_s: float = Field(gt=0)
+    ideal_cycle_time_s: CycleTime
     enabled: bool = True
     position: int | None = Field(default=None, ge=1)
     buffer_after: int = Field(default=0, ge=0, le=100_000)
@@ -73,11 +95,19 @@ class MachineCreate(BaseModel):
 
 
 class MachineUpdate(BaseModel):
-    ideal_cycle_time_s: float | None = Field(default=None, gt=0)
+    ideal_cycle_time_s: CycleTime | None = None
     enabled: bool | None = None
     position: int | None = Field(default=None, ge=1)
     buffer_after: int | None = Field(default=None, ge=0, le=100_000)
     travel_s: float | None = Field(default=None, ge=0, le=3600)
+
+    @model_validator(mode="after")
+    def refuse_null(self) -> "MachineUpdate":
+        """Leave a field out to keep it. Only the position can be empty."""
+        empty = {name for name in self.model_fields_set if getattr(self, name) is None}
+        if empty - {"position"}:
+            raise ValueError(f"must not be null: {', '.join(sorted(empty - {'position'}))}")
+        return self
 
 
 class MachineOut(BaseModel):
@@ -95,7 +125,7 @@ class MachineOut(BaseModel):
 class ProductCreate(BaseModel):
     code: str = Field(min_length=1, max_length=32, pattern=r"^[a-zA-Z0-9_.-]+$")
     name: str = Field(min_length=1, max_length=128)
-    ideal_cycle_time_s: float = Field(gt=0)
+    ideal_cycle_time_s: CycleTime
 
 
 class ProductOut(BaseModel):
@@ -111,7 +141,7 @@ class StateEventCreate(BaseModel):
     state: Literal["RUNNING", "IDLE", "DOWN"]
     reason_code: str | None = None
     note: str = Field(default="", max_length=255)
-    ts: UtcDatetime | None = None
+    ts: EventTime | None = None
 
     @model_validator(mode="after")
     def check_reason(self) -> "StateEventCreate":
@@ -136,10 +166,10 @@ class StateEventOut(BaseModel):
 
 
 class CountEventCreate(BaseModel):
-    good_count: int = Field(default=0, ge=0)
-    reject_count: int = Field(default=0, ge=0)
+    good_count: int = Field(default=0, ge=0, le=MAX_COUNT)
+    reject_count: int = Field(default=0, ge=0, le=MAX_COUNT)
     product_id: int | None = None
-    ts: UtcDatetime | None = None
+    ts: EventTime | None = None
 
     @model_validator(mode="after")
     def check_nonzero(self) -> "CountEventCreate":
@@ -162,8 +192,8 @@ class CountEventOut(BaseModel):
 class ShiftPatternCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     weekdays: str = Field(default="0,1,2,3,4,5,6")
-    start_time: time
-    end_time: time
+    start_time: WallTime
+    end_time: WallTime
     enabled: bool = True
 
     _check_weekdays = field_validator("weekdays")(_validate_weekdays)
@@ -185,8 +215,8 @@ class PlannedWindowCreate(BaseModel):
     label: str = Field(min_length=1, max_length=128)
     recurrence: Literal["daily", "once"]
     weekdays: str | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: WallTime | None = None
+    end_time: WallTime | None = None
     start_at: UtcDatetime | None = None
     end_at: UtcDatetime | None = None
 
@@ -272,7 +302,7 @@ class ThresholdRuleCreate(BaseModel):
     machine_id: int
     metric: Metric
     threshold: float = Field(ge=0, le=1)
-    window_hours: float = Field(default=8.0, gt=0)
+    window_hours: float = Field(default=8.0, gt=0, le=MAX_WINDOW_HOURS)
     enabled: bool = True
 
 
