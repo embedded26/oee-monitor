@@ -29,6 +29,7 @@ All notable changes are documented here. The format follows
 - The image and CI use Python 3.15.
 
 ### Fixed
+- `./entry.sh setup` repeats an installation that was interrupted, and installs new package versions after an update.
 - Signals that arrive late or out of order also correct the state and count events. Before, up to half of the parts could be missing from OEE.
 - Ids of raw signals are 64-bit. Signals that are sent again use up ids too, so 32 bits would have lasted about 200 days for ten lines.
 
