@@ -107,3 +107,25 @@ jobs:
           docker compose config -q
           GATEWAY_API_KEY=ci-only GATEWAY_DB_PASSWORD=ci-only \
             docker compose -f docker-compose.yml -f docker-compose.factory.yml config -q
+      - name: Back up a running stack, lose the data and restore it
+        run: |
+          docker compose down -v 2> /dev/null; rm .env
+          ./entry.sh up
+          URL=http://localhost:8004 KEY="$(grep '^API_KEY=' .env | cut -d= -f2)"
+          ready() { curl -fsS --retry 40 --retry-delay 3 --retry-all-errors "$URL/health/ready" > /dev/null; }
+          data()  { curl -fsS -H "X-API-Key: $KEY" "$URL/lines" | jq -Sc '.'; }
+          ready
+          ./entry.sh seed
+          before="$(data)"
+          test "$(jq length <<< "$before")" -gt 0
+          ./entry.sh backup saved.backup
+          docker compose down -v
+          docker compose up -d api
+          ready
+          test "$(data)" = "[]"
+          ./entry.sh restore saved.backup
+          ready
+          test "$(data)" = "$before"
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs --tail 60

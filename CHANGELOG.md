@@ -7,6 +7,8 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `./entry.sh backup` and `restore`, tested in CI. The command in the documentation could write a
+  damaged file when it was run in a terminal.
 - Explanations of a line's loss: `GET /lines/{id}/explanation` splits the lost parts between the causes, with a trace to the origin of a wait and a page that replays the shift.
 - A certificate for each explanation, and a verifier that checks it without the engine.
 - Raw signals (`POST /lines/{id}/samples`), from which state and count events are derived.
