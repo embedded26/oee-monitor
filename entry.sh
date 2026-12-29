@@ -37,11 +37,15 @@ all_services() { if [[ -n "$(env_value GATEWAY_API_KEY)" ]]; then echo "$FACTORY
 env_value() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2-; }
 
 ensure_venv() {
-  if [[ ! -d "$VENV" ]]; then
-    log "Creating virtualenv"
+  # The copy of the package list is written last, so an install that was interrupted
+  # or is out of date is repeated.
+  local installed="$VENV/requirements-dev.txt"
+  if ! cmp -s requirements-dev.txt "$installed"; then
+    log "Installing Python packages into .venv"
     python3 -m venv "$VENV"
     "$VENV/bin/pip" install -q --upgrade pip
     "$VENV/bin/pip" install -q -r requirements-dev.txt
+    cp requirements-dev.txt "$installed"
   fi
   # shellcheck disable=SC1091
   source "$VENV/bin/activate"

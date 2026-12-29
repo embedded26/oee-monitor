@@ -80,7 +80,9 @@ API docs: http://localhost:8004/docs (use `API_KEY` from `.env` with
 | `health` | Call the health endpoints |
 | `dev` | Run the API locally with SQLite and auto-reload |
 | `test` / `lint` / `format` | Quality checks |
-| `clean` | Remove containers, volumes and caches |
+| `backup` / `restore` | Write the database to a file, or replace it with one |
+| `lock` | Update the pinned package versions |
+| `clean` | Remove containers, stored data and caches |
 
 ## Project structure
 
