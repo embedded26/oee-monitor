@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - run: pip install pip-audit==2.10.1
       - name: Audit locked dependencies
         run: pip-audit --disable-pip --require-hashes -r requirements-dev.txt
@@ -107,3 +107,25 @@ jobs:
           docker compose config -q
           GATEWAY_API_KEY=ci-only GATEWAY_DB_PASSWORD=ci-only \
             docker compose -f docker-compose.yml -f docker-compose.factory.yml config -q
+      - name: Back up a running stack, lose the data and restore it
+        run: |
+          docker compose down -v 2> /dev/null; rm .env
+          ./entry.sh up
+          URL=http://localhost:8004 KEY="$(grep '^API_KEY=' .env | cut -d= -f2)"
+          ready() { curl -fsS --retry 40 --retry-delay 3 --retry-all-errors "$URL/health/ready" > /dev/null; }
+          data()  { curl -fsS -H "X-API-Key: $KEY" "$URL/lines" | jq -Sc '.'; }
+          ready
+          ./entry.sh seed
+          before="$(data)"
+          test "$(jq length <<< "$before")" -gt 0
+          ./entry.sh backup saved.backup
+          docker compose down -v
+          docker compose up -d api
+          ready
+          test "$(data)" = "[]"
+          ./entry.sh restore saved.backup
+          ready
+          test "$(data)" = "$before"
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs --tail 60

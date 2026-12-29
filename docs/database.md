@@ -26,6 +26,8 @@ erDiagram
         int id PK
         string name UK
         string description
+        string timezone
+        datetime samples_since
     }
     MACHINE {
         int id PK
@@ -125,8 +127,8 @@ erDiagram
 | `lines` | A production line grouping machines | `name` unique |
 | `machines` | A single piece of equipment with a default ideal cycle time | `(line_id, name)` unique |
 | `products` | Per-product ideal cycle time override | `code` unique |
-| `state_events` | Append-only machine state changes | `reason_code` required (enforced at the API) when `state = 'DOWN'` |
-| `count_events` | Append-only part-count reports | at least one of good/reject > 0 (enforced at the API) |
+| `state_events` | Machine state changes, reported or derived from signals | `reason_code` required (enforced at the API) when `state = 'DOWN'` |
+| `count_events` | Part-count reports, reported or derived from signals | at least one of good/reject > 0 (enforced at the API) |
 | `shift_patterns` | Recurring shift definitions per line | `weekdays` is a CSV of `0`(Mon)-`6`(Sun) |
 | `planned_windows` | Recurring breaks or one-off maintenance windows | `recurrence='daily'` requires `start_time`/`end_time`; `='once'` requires `start_at`/`end_at` |
 | `threshold_rules` | Rolling-window alerting rules | |
@@ -143,22 +145,27 @@ erDiagram
 - `ix_findings_machine_status` on `(machine_id, status)` -- listing a
   machine's open findings is the common dashboard query.
 
-## Why events are never updated or deleted
+## Why events are never updated
 
-`StateEvent` and `CountEvent` rows are treated as an append-only ledger.
-Every analytical result (OEE, Pareto, MTBF/MTTR, findings) is derived from
-them at query time rather than stored, so there is no risk of a cached
-number drifting from the facts that produced it, and a correction is simply
-a new event rather than an edit to history (mirroring how a real SCADA
-historian is used). See [ADR-0001](adr/0001-event-sourced-not-precomputed.md).
+`StateEvent` and `CountEvent` rows are treated as a ledger. Every analytical result (OEE, Pareto,
+MTBF/MTTR, findings) is derived from them at query time rather than stored, so there is no risk of
+a cached number drifting from the facts that produced it, and a correction is simply a new event
+(mirroring how a real SCADA historian is used). See
+[ADR-0001](adr/0001-event-sourced-not-precomputed.md).
+
+Events with `derived = true` are different: they are computed from `signal_samples`, which is the
+ledger in that case. If a signal arrives late, the derived events from that minute on are replaced.
 
 ## Retention
 
-`signal_samples` grows by far the fastest: about 6,000 rows per hour for a line of four machines. Old
-rows can be deleted by `ts`. Explanations of that time are then no longer possible, while the reports
-still are, because state and count events were derived from the samples.
+`signal_samples` grows by far the fastest: about 6,000 rows per hour for a line of four machines. With
+`SIGNAL_RETENTION_DAYS` the sync deletes old ones every hour. Without the sync, run
+`python -m oee_monitor.purge` from a scheduler. The last value of each signal stays. Explanations of
+the deleted time are no longer possible, while the reports still are, because state and count events
+were derived from the samples. `lines.samples_since` records how far this went, and signals from
+before it are no longer accepted.
 
-No automatic retention/archival job ships in this project (out of scope --
+No retention job for events ships in this project (out of scope --
 see [requirements.md](requirements.md)); for a long-lived deployment, cold
 event data older than a chosen horizon (e.g. 2 years) can be exported and
 pruned, since nothing else in the system depends on events beyond the

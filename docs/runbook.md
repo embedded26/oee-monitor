@@ -32,9 +32,13 @@ docker compose logs api --no-log-prefix | jq 'select(.status >= 500)'
 | A `Finding` never resolves | The rolling window still includes the original breach, or the rule hasn't been re-evaluated | `POST /findings/evaluate`; check the finding's `window_start`/`window_end` versus `window_hours` |
 | `/health/ready` returns 503 | Database down or credentials wrong | `./entry.sh logs db`; check `.env` |
 | 401 on every call | Wrong key | Use `API_KEY` from `.env` in the `X-API-Key` header |
+| Shifts are off by some hours | The line has no `timezone`, so its shift times are read as UTC | `PATCH /lines/{id}` |
 | 409 on `POST /lines` or `/lines/{id}/machines` | Name already exists | `GET` the existing resource and reuse its id, or pick a new name |
 
 ## Common procedures
+
+**Set the time zone of a plant:** `PATCH /lines/{id}` with `{"timezone": "Asia/Kolkata"}`. Shift and
+break times are then read as local times, also for periods in the past, because nothing is stored.
 
 **Add a machine:** `POST /lines/{line_id}/machines`. It can report events
 immediately; no restart needed.

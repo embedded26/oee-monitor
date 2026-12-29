@@ -5,8 +5,9 @@
 The gateway stores every value it reads from the PLCs. This program reads that history again and
 again and stores what is new. It keeps no position of its own: it continues from the newest sample
 in the database, so it can be stopped, restarted or run twice at the same time without doubling
-anything. The gateway stores a value right after reading it, or never. A value that it stored more
-than 30 seconds after a newer one would be missed.
+anything. The gateway stores the values of a device in the order in which it read them, also
+those that waited while its database was down. A value that it stored more than 30 seconds after a
+newer one of the same tag would be missed.
 
 A device of the gateway belongs to the machine named in it, as ``line.machine``. The machine name
 alone is enough if only one line has such a machine. The tags must be named like the signals:
@@ -36,6 +37,7 @@ from oee_monitor.db.models import Line, SignalSample
 from oee_monitor.db.session import session_factory
 from oee_monitor.explain.model import MACHINE_SIGNALS
 from oee_monitor.logging_config import configure_logging, log_extra
+from oee_monitor.purge import purge
 from oee_monitor.services.signals import project_events, store_samples
 from oee_monitor.timeutil import as_utc
 
@@ -47,6 +49,8 @@ SETTLE = timedelta(seconds=3)
 OVERLAP = timedelta(seconds=30)
 LIMIT = 10_000  # most rows the gateway returns at once
 FIRST_SPAN = timedelta(hours=24)  # how far to look back for a signal that is new here
+
+PURGE_INTERVAL_S = 3600.0
 
 Fetch = Callable[[str, dict[str, str]], Any]
 Tag = tuple[str, str, int]  # device, tag, id
@@ -151,6 +155,7 @@ def run(stop: threading.Event) -> None:
     if not settings.gateway_url or not settings.gateway_api_key:
         raise SystemExit("set GATEWAY_URL and GATEWAY_API_KEY")
     gateway = Gateway(http_fetch(settings.gateway_url, settings.gateway_api_key))
+    next_purge = 0.0
     failing = False
     while not stop.is_set():
         started = time.monotonic()
@@ -161,6 +166,9 @@ def run(stop: threading.Event) -> None:
             if failing:
                 log.info("gateway is reachable again")
             failing = False
+            if time.monotonic() >= next_purge:
+                next_purge = time.monotonic() + PURGE_INTERVAL_S
+                purge(settings.signal_retention_days)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             # The gateway keeps its history, so nothing is lost. Log the change, not every attempt.
             if not failing:

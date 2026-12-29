@@ -10,6 +10,7 @@ from oee_monitor.db.models import Line, Machine
 from oee_monitor.schemas import (
     LineCreate,
     LineOut,
+    LineUpdate,
     MachineCreate,
     MachineOut,
     MachineUpdate,
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/lines", tags=["lines"])
 
 @router.post("", response_model=LineOut, status_code=status.HTTP_201_CREATED)
 def create_line(payload: LineCreate, db: Session = DbSession):
-    line = Line(name=payload.name, description=payload.description)
+    line = Line(**payload.model_dump())
     db.add(line)
     try:
         db.commit()
@@ -46,6 +47,16 @@ def _get_line_or_404(db: Session, line_id: int) -> Line:
 @router.get("/{line_id}", response_model=LineOut)
 def get_line(line_id: int, db: Session = DbSession):
     return _get_line_or_404(db, line_id)
+
+
+@router.patch("/{line_id}", response_model=LineOut)
+def update_line(line_id: int, payload: LineUpdate, db: Session = DbSession):
+    line = _get_line_or_404(db, line_id)
+    for key, value in payload.model_dump(exclude_none=True).items():
+        setattr(line, key, value)
+    db.commit()
+    db.refresh(line)
+    return line
 
 
 @router.delete("/{line_id}", status_code=status.HTTP_204_NO_CONTENT)

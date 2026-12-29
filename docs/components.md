@@ -45,6 +45,7 @@ src/oee_monitor/
     verify.py                Checks a certificate; imports none of the above
   plant/                   Simulated line for demo, tests and benchmark
   gateway_sync.py          Copies signals from the telemetry gateway
+  purge.py                 Deletes old raw signals
   web/explain.html         The page
   timeutil.py               UTC-normalization helper (SQLite has no native tz)
 ```
