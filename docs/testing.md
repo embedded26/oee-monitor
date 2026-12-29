@@ -69,6 +69,11 @@ used while writing the engine; [results.md](explain/results.md) uses only seeds 
 uploads JUnit and coverage reports, builds the Docker image and validates the
 compose file.
 
+## Simulated equipment
+
+CI starts the factory stack: a simulated line, read over Modbus by the telemetry gateway. It passes when the
+service names the breakdown of the filler as a cause of lost parts.
+
 ## PostgreSQL
 
 The suite uses SQLite by default. CI also runs it on PostgreSQL 16, the deployed database,

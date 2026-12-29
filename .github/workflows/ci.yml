@@ -149,6 +149,20 @@ jobs:
           ./entry.sh restore saved.backup
           ready
           test "$(data)" = "$before"
+      - name: Follow a simulated production line through the telemetry gateway
+        run: |
+          docker compose down -v
+          start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          ./entry.sh factory
+          KEY="$(grep '^API_KEY=' .env | cut -d= -f2)"
+          # The filler breaks down for 45 seconds, 60 seconds after the line starts.
+          for _ in {1..40}; do
+            sleep 8
+            curl -fsS -H "X-API-Key: $KEY" "http://localhost:8004/lines/1/explanation?start=$start&end=$(date -u +%Y-%m-%dT%H:%M:%SZ)" > found.json || continue
+            jq -e '.good_parts > 0 and any(.causes[]; .machine == "filler" and .kind == "stop" and .parts > 0)' found.json && break
+          done
+          jq '{summary, good_parts, lost_parts, causes: [.causes[] | {machine, kind, description, parts}]}' found.json
+          jq -e 'any(.causes[]; .machine == "filler" and .kind == "stop" and .parts > 0)' found.json
       - name: Show the logs
         if: failure()
         run: docker compose logs --tail 60
