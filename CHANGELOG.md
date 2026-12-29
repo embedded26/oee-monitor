@@ -7,6 +7,10 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `/metrics` in the Prometheus format, with the API key. Requests that crash are now logged and counted.
+- CI scans the image for known vulnerabilities, checks the code for security mistakes and fails if test
+  coverage drops. A release needs matching versions and a changelog section, and its image has a
+  parts list (SBOM) and a build record.
 - `./entry.sh backup` and `restore`, tested in CI. The command in the documentation could write a
   damaged file when it was run in a terminal.
 - Explanations of a line's loss: `GET /lines/{id}/explanation` splits the lost parts between the causes, with a trace to the origin of a wait and a page that replays the shift.
@@ -18,6 +22,8 @@ All notable changes are documented here. The format follows
 - `SIGNAL_RETENTION_DAYS` deletes old raw signals, hourly in the sync or with `python -m oee_monitor.purge`.
 
 ### Changed
+- Containers of this project run without extra Linux rights, and their logs are limited to 50 MB each.
+- `X-Request-ID` is kept only if it has at most 64 letters, digits, dots, dashes or underscores.
 - The image and CI use Python 3.15.
 
 ### Fixed

@@ -20,6 +20,33 @@ Logs are JSON, one object per line, so they can be filtered with `jq`:
 docker compose logs api --no-log-prefix | jq 'select(.status >= 500)'
 ```
 
+## Metrics
+
+`/metrics` counts requests by route and status, and measures how long they take. A crash counts as
+status 500. It needs the API key, so tell Prometheus to send it:
+
+```yaml
+scrape_configs:
+  - job_name: oee-monitor
+    http_headers:
+      X-API-Key: { files: [/etc/prometheus/oee-monitor.key] }
+    static_configs:
+      - targets: ["oee-monitor:8004"]
+```
+
+Two alerts to start with:
+
+```yaml
+- alert: ServerErrors
+  expr: sum(rate(http_requests_total{job="oee-monitor",status=~"5.."}[5m])) > 0
+  for: 5m
+- alert: ServiceDown
+  expr: up{job="oee-monitor"} == 0
+  for: 2m
+```
+
+The figures describe one API process and start at zero when it restarts.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Action |

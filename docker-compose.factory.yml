@@ -2,18 +2,28 @@
 # that polls it, and the sync that brings its signals into this service.
 # Start it together with docker-compose.yml: ./entry.sh factory
 
+# Docker keeps every log line unless a limit is set, until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 x-gateway: &gateway
   image: ${GATEWAY_IMAGE:-ghcr.io/embedded26/industrial-telemetry-gateway:v0.1.0}
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   environment: &gateway-env
     API_KEY: ${GATEWAY_API_KEY:?set GATEWAY_API_KEY in .env}
     DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD in .env}@gateway-db:5432/gateway
     MQTT_ENABLED: "false"
     POLL_INTERVAL_S: "0.5"
   restart: unless-stopped
+  logging: *logging
 
 services:
   plant:
     build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "oee_monitor.plant.live"]
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 5020), 2)"]
@@ -21,6 +31,7 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+    logging: *logging
 
   gateway-db:
     image: postgres:16-alpine
@@ -36,6 +47,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    logging: *logging
 
   gateway-api:
     <<: *gateway
@@ -57,6 +69,8 @@ services:
 
   setup:
     build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "oee_monitor.plant.setup_factory"]
     environment: &links
       API_KEY: ${API_KEY}
@@ -74,6 +88,8 @@ services:
 
   sync:
     build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "oee_monitor.gateway_sync"]
     environment:
       <<: *links
@@ -85,6 +101,7 @@ services:
     healthcheck:
       disable: true
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   gateway-data:

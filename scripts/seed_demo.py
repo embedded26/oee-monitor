@@ -21,17 +21,50 @@ MACHINES = [
     {"name": "welder-1", "ideal_cycle_time_s": 6.0},
 ]
 SHIFTS = [
-    {"name": "Shift A", "weekdays": "0,1,2,3,4,5,6", "start_time": "06:00:00", "end_time": "14:00:00"},
-    {"name": "Shift B", "weekdays": "0,1,2,3,4,5,6", "start_time": "14:00:00", "end_time": "22:00:00"},
-    {"name": "Shift C", "weekdays": "0,1,2,3,4,5,6", "start_time": "22:00:00", "end_time": "06:00:00"},
+    {
+        "name": "Shift A",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "06:00:00",
+        "end_time": "14:00:00",
+    },
+    {
+        "name": "Shift B",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "14:00:00",
+        "end_time": "22:00:00",
+    },
+    {
+        "name": "Shift C",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "22:00:00",
+        "end_time": "06:00:00",
+    },
 ]
 BREAKS = [
-    {"kind": "break", "label": "Shift A meal break", "recurrence": "daily",
-     "weekdays": "0,1,2,3,4,5,6", "start_time": "10:00:00", "end_time": "10:30:00"},
-    {"kind": "break", "label": "Shift B meal break", "recurrence": "daily",
-     "weekdays": "0,1,2,3,4,5,6", "start_time": "18:00:00", "end_time": "18:30:00"},
-    {"kind": "break", "label": "Shift C meal break", "recurrence": "daily",
-     "weekdays": "0,1,2,3,4,5,6", "start_time": "02:00:00", "end_time": "02:30:00"},
+    {
+        "kind": "break",
+        "label": "Shift A meal break",
+        "recurrence": "daily",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "10:00:00",
+        "end_time": "10:30:00",
+    },
+    {
+        "kind": "break",
+        "label": "Shift B meal break",
+        "recurrence": "daily",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "18:00:00",
+        "end_time": "18:30:00",
+    },
+    {
+        "kind": "break",
+        "label": "Shift C meal break",
+        "recurrence": "daily",
+        "weekdays": "0,1,2,3,4,5,6",
+        "start_time": "02:00:00",
+        "end_time": "02:30:00",
+    },
 ]
 PRODUCT = {"code": "WIDGET-100", "name": "Widget 100", "ideal_cycle_time_s": 4.0}
 

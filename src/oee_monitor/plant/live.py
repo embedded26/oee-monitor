@@ -122,7 +122,7 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     line = PlantLine(PLANT, schedule(rounds=96))
     port = int(os.environ.get("PLANT_PORT", PORT))
-    server = await asyncio.start_server(lambda r, w: serve(line, r, w), "0.0.0.0", port)
+    server = await asyncio.start_server(lambda r, w: serve(line, r, w), "0.0.0.0", port)  # noqa: S104
     log.info("simulated line listens on port %s", port)
     async with server:
         await advance(line)
