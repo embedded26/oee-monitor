@@ -2,6 +2,7 @@
 
 from datetime import datetime, time
 from typing import Annotated, Any, Literal
+from zoneinfo import available_timezones
 
 from pydantic import (
     AfterValidator,
@@ -33,9 +34,25 @@ def _validate_weekdays(value: str) -> str:
 
 
 # --------------------------------------------------------------------------- lines & machines
+def _validate_timezone(value: str) -> str:
+    # Not ZoneInfo(value) alone: it reads files, and some systems have more than the IANA names.
+    if value not in available_timezones():
+        raise ValueError("must be an IANA time zone such as Europe/Berlin or Asia/Kolkata")
+    return value
+
+
+Timezone = Annotated[str, Field(max_length=64), AfterValidator(_validate_timezone)]
+
+
 class LineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
     description: str = Field(default="", max_length=255)
+    timezone: Timezone = "UTC"
+
+
+class LineUpdate(BaseModel):
+    description: str | None = Field(default=None, max_length=255)
+    timezone: Timezone | None = None
 
 
 class LineOut(BaseModel):
@@ -43,6 +60,7 @@ class LineOut(BaseModel):
     id: int
     name: str
     description: str
+    timezone: str
 
 
 class MachineCreate(BaseModel):

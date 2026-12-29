@@ -234,3 +234,25 @@ def test_hours_that_have_not_happened_are_not_counted(client):
     }
     body = client.get(f"/oee/machines/{machine_id}", params=future).json()
     assert (body["planned_time_s"], body["run_time_s"], body["oee"]) == (0, 0, 0)
+
+
+def test_line_time_zone_decides_where_a_day_begins(client):
+    line = client.post("/lines", json={"name": "z", "timezone": "Asia/Kolkata"}).json()
+    machine = client.post(
+        f"/lines/{line['id']}/machines", json={"name": "m", "ideal_cycle_time_s": 1}
+    ).json()
+    url = f"/oee/machines/{machine['id']}"
+    result = client.get(url, params={"day": "2026-01-05"}).json()
+    assert result["period_start"].startswith("2026-01-04T18:30:00")
+    assert result["planned_time_s"] == 24 * 3600
+
+    updated = client.patch(f"/lines/{line['id']}", json={"timezone": "Europe/Berlin"}).json()
+    assert updated == line | {"timezone": "Europe/Berlin"}
+    result = client.get(url, params={"day": "2026-03-29"}).json()
+    assert result["planned_time_s"] == 23 * 3600  # clocks go forward
+
+
+def test_unknown_time_zone_is_rejected(client):
+    for name in ("IST+5", "../etc/passwd", "", None):
+        body = {"name": "z", "timezone": name}
+        assert client.post("/lines", json=body).status_code == 422

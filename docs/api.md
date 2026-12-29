@@ -5,7 +5,8 @@ Every endpoint except `/health/*` and the empty page `/explain` requires the hea
 Interactive docs: `GET /docs` (Swagger UI), `GET /redoc`.
 
 All timestamps are ISO 8601. Any offset is accepted and converted to UTC, which is also
-how responses are returned. Shift and break times are UTC. All ratios
+how responses are returned. Shift times, break times and the `day` of a report are local to the
+line, in its `timezone` (default UTC). All ratios
 (Availability, Performance, Quality, OEE) are floats in `[0.0, 1.0]`.
 
 ## Health
@@ -19,9 +20,10 @@ how responses are returned. Shift and break times are UTC. All ratios
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/lines` | Create a line (`name`, `description`) |
+| POST | `/lines` | Create a line (`name`, `description`, `timezone`: an IANA name such as `Asia/Kolkata`) |
 | GET | `/lines` | List lines |
 | GET | `/lines/{line_id}` | Get a line |
+| PATCH | `/lines/{line_id}` | Update `description` and/or `timezone` |
 | DELETE | `/lines/{line_id}` | Delete a line (cascades to its machines, events, calendar) |
 | POST | `/lines/{line_id}/machines` | Create a machine (`name`, `ideal_cycle_time_s`, `enabled`, and for explanations `position`, `buffer_after`, `travel_s`) |
 | GET | `/lines/{line_id}/machines` | List a line's machines |

@@ -5,12 +5,16 @@ Planned production time = time covered by the line's shift patterns, minus
 any recurring break windows or one-off maintenance windows that overlap.
 If a line has no shift patterns configured, the whole period is considered
 planned (continuous operation), still reduced by any planned windows.
+
+Shift and break times are wall clock times in the time zone of the line, so a shift that spans a
+change to or from daylight saving time is an hour shorter or longer.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta, tzinfo
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -33,19 +37,25 @@ def _weekdays_set(weekdays: str) -> set[int]:
 
 
 def _daily_occurrences(
-    start: datetime, end: datetime, weekdays: set[int], start_time: time, end_time: time
+    start: datetime,
+    end: datetime,
+    weekdays: set[int],
+    start_time: time,
+    end_time: time,
+    zone: tzinfo,
 ) -> list[Interval]:
     """Expand a recurring daily window (optionally crossing midnight) into
     concrete intervals overlapping [start, end)."""
     out: list[Interval] = []
-    day = start.date() - timedelta(days=1)
-    last_day = end.date()
+    day = start.astimezone(zone).date() - timedelta(days=1)
+    last_day = end.astimezone(zone).date()
     crosses_midnight = end_time <= start_time
     while day <= last_day:
         if day.weekday() in weekdays:
-            day_start = datetime.combine(day, start_time, tzinfo=start.tzinfo)
+            # Converted to UTC, because differences within one zone ignore clock changes.
+            day_start = datetime.combine(day, start_time, tzinfo=zone).astimezone(UTC)
             day_end_date = day + timedelta(days=1) if crosses_midnight else day
-            day_end = datetime.combine(day_end_date, end_time, tzinfo=start.tzinfo)
+            day_end = datetime.combine(day_end_date, end_time, tzinfo=zone).astimezone(UTC)
             if day_end > day_start:
                 iv = _clip(Interval(day_start, day_end), start, end)
                 if iv is not None:
@@ -101,21 +111,25 @@ def shift_intervals(line: Line, start: datetime, end: datetime) -> list[Interval
     patterns = [p for p in line.shift_patterns if p.enabled]
     if not patterns:
         return [Interval(start, end)]
+    zone = ZoneInfo(line.timezone)
     out: list[Interval] = []
     for p in patterns:
         out.extend(
-            _daily_occurrences(start, end, _weekdays_set(p.weekdays), p.start_time, p.end_time)
+            _daily_occurrences(
+                start, end, _weekdays_set(p.weekdays), p.start_time, p.end_time, zone
+            )
         )
     return _merge(out)
 
 
 def planned_window_intervals(line: Line, start: datetime, end: datetime) -> list[Interval]:
+    zone = ZoneInfo(line.timezone)
     out: list[Interval] = []
     for w in line.planned_windows:
         if w.recurrence == "daily":
             weekdays = _weekdays_set(w.weekdays) if w.weekdays else set(range(7))
             if w.start_time is not None and w.end_time is not None:
-                out.extend(_daily_occurrences(start, end, weekdays, w.start_time, w.end_time))
+                out.extend(_daily_occurrences(start, end, weekdays, w.start_time, w.end_time, zone))
         else:
             if w.start_at is not None and w.end_at is not None:
                 iv = _clip(Interval(as_utc(w.start_at), as_utc(w.end_at)), start, end)

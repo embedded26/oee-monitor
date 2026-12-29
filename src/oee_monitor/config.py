@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     gateway_api_key: str = ""
     gateway_interval_s: float = Field(default=5.0, gt=0)
 
+    # Raw signals older than this are deleted by oee_monitor.purge and once an hour by the sync.
+    # 0 keeps them forever. Events and reports are not affected.
+    signal_retention_days: int = Field(default=0, ge=0)
+
     @field_validator("api_key")
     @classmethod
     def reject_missing_or_placeholder_key(cls, v: str) -> str:

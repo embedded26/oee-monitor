@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
+from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
@@ -34,25 +35,83 @@ def store_samples(db: Session, line: Line, rows: Sequence[Row]) -> int:
     """Store the samples that are not stored yet and return their number.
 
     Sending the same samples again is harmless, so a sender that is unsure may simply repeat them.
-    The first value stored for a signal and time is kept.
+    The first value stored for a signal and time is kept. A sample for a time from which events were
+    already derived makes them be derived again.
     """
     unknown = {signal for signal, _, _ in rows} - set(known_signals(line))
     if unknown:
         raise UnknownSignal(f"signals not configured for this line: {sorted(unknown)[:5]}")
     _lock(db, line)
+    db.refresh(line, ["samples_since"])
+    if line.samples_since:
+        oldest = as_utc(line.samples_since)
+        rows = [row for row in rows if as_utc(row[1]) >= oldest]
     dialect = db.get_bind().dialect.name
     insert = postgresql.insert if dialect == "postgresql" else sqlite.insert
     stored = 0
+    earliest: dict[str, datetime] = {}  # per machine
     for i in range(0, len(rows), _CHUNK):
         values = [
             {"line_id": line.id, "signal": signal, "ts": as_utc(ts), "value": value}
             for signal, ts, value in rows[i : i + _CHUNK]
         ]
         statement = (
-            insert(SignalSample).values(values).on_conflict_do_nothing().returning(SignalSample.id)
+            insert(SignalSample)
+            .values(values)
+            .on_conflict_do_nothing()
+            .returning(SignalSample.signal, SignalSample.ts)
         )
-        stored += len(db.execute(statement).all())
+        for signal, ts in db.execute(statement).all():
+            stored += 1
+            name, ts = signal.rpartition(".")[0], as_utc(ts)
+            earliest[name] = min(ts, earliest.get(name, ts))
+    for machine in line.machines:
+        if machine.name in earliest:
+            _derive_again(db, line, machine, earliest[machine.name])
     return stored
+
+
+def _derive_again(db: Session, line: Line, machine: Machine, changed: datetime) -> None:
+    """Replace the derived events from ``changed`` on, if there are any."""
+    db.refresh(machine, ["projected_until"])
+    done = as_utc(machine.projected_until) if machine.projected_until else None
+    if done is None or changed > done:
+        return
+    # A count event covers one minute, so begin at a full one.
+    begin = _full_minute(changed)
+    for model in (StateEvent, CountEvent):
+        db.execute(
+            delete(model).where(
+                model.machine_id == machine.id, model.derived.is_(True), model.ts >= begin
+            )
+        )
+    machine.projected_until = begin - timedelta(microseconds=1)
+    db.flush()
+    _project_machine(db, line, machine, done)
+
+
+def _full_minute(ts: datetime) -> datetime:
+    return datetime.fromtimestamp(ts.timestamp() // 60 * 60, tz=ts.tzinfo)
+
+
+def purge_samples(db: Session, line: Line, before: datetime) -> int:
+    """Delete raw signals before this time and return their number.
+
+    The last one of each signal stays, because it is still the value at that time.
+    """
+    before = _full_minute(as_utc(before))
+    _lock(db, line)
+    db.refresh(line, ["samples_since"])
+    deleted = 0
+    for signal in known_signals(line):
+        mine = (SignalSample.line_id == line.id, SignalSample.signal == signal)
+        last = db.scalar(select(func.max(SignalSample.ts)).where(*mine, SignalSample.ts <= before))
+        if last is not None:
+            gone = delete(SignalSample).where(*mine, SignalSample.ts < last)
+            deleted += cast(CursorResult, db.execute(gone)).rowcount
+    if line.samples_since is None or as_utc(line.samples_since) < before:
+        line.samples_since = before
+    return deleted
 
 
 def _lock(db: Session, line: Line) -> None:
@@ -82,8 +141,7 @@ def project_events(db: Session, line: Line, until: Mapping[str, datetime]) -> No
     """Derive state and count events, so that the existing OEE reports work with the same data.
 
     ``until`` holds, per machine name, the time up to which its signals are complete.
-    Each machine remembers how far this has been done. Samples that arrive later for a time before
-    that mark still count in explanations, which read the raw signals, but not in the events.
+    Each machine remembers how far this has been done.
     """
     _lock(db, line)
     for machine in line.machines:
@@ -120,7 +178,12 @@ def _project_machine(db: Session, line: Line, machine: Machine, until: datetime)
             note = "derived from PLC signals"
             db.add(
                 StateEvent(
-                    machine_id=machine.id, ts=when, state=state, reason_code=reason, note=note
+                    machine_id=machine.id,
+                    ts=when,
+                    state=state,
+                    reason_code=reason,
+                    note=note,
+                    derived=True,
                 )
             )
     for ts, made, rejected in _count_reports(good, reject, machine.ideal_cycle_time_s, until):
@@ -130,6 +193,7 @@ def _project_machine(db: Session, line: Line, machine: Machine, until: datetime)
                 ts=datetime.fromtimestamp(ts, tz=until.tzinfo),
                 good_count=made,
                 reject_count=rejected,
+                derived=True,
             )
         )
     if found:

@@ -16,6 +16,7 @@ from datetime import UTC, datetime, time
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -54,6 +55,12 @@ class Line(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     description: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    # IANA name such as "Asia/Kolkata". Shift times, break times and days are in this zone.
+    timezone: Mapped[str] = mapped_column(
+        String(64), default="UTC", server_default="UTC", nullable=False
+    )
+    # Raw signals before this time were deleted, so events of that time cannot be derived again.
+    samples_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     machines: Mapped[list["Machine"]] = relationship(
@@ -124,6 +131,8 @@ class StateEvent(Base):
     state: Mapped[str] = mapped_column(String(16), nullable=False)
     reason_code: Mapped[str | None] = mapped_column(String(32))
     note: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    # Derived from raw signals, and derived again if one of them arrives late.
+    derived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     machine: Mapped[Machine] = relationship(back_populates="state_events")
 
@@ -141,6 +150,7 @@ class CountEvent(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     good_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     reject_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    derived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     machine: Mapped[Machine] = relationship(back_populates="count_events")
     product: Mapped[Product | None] = relationship()
@@ -214,7 +224,8 @@ class SignalSample(Base):
     __tablename__ = "signal_samples"
     __table_args__ = (UniqueConstraint("line_id", "signal", "ts", name="uq_sample_signal_ts"),)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # 64 bits, because a sample that is sent again uses up an id on PostgreSQL as well.
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
     line_id: Mapped[int] = mapped_column(ForeignKey("lines.id", ondelete="CASCADE"))
     signal: Mapped[str] = mapped_column(String(128), nullable=False)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

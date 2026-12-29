@@ -62,6 +62,7 @@ generator, not something that should run continuously in production.
 | `DATABASE_URL` | built in compose | SQLAlchemy URL (`sqlite:///...` for local dev) |
 | `GATEWAY_URL`, `GATEWAY_API_KEY` | -- | Telemetry gateway to copy signals from; only used by the sync |
 | `GATEWAY_INTERVAL_S` | 5.0 | Seconds between two rounds of the sync |
+| `SIGNAL_RETENTION_DAYS` | 0 (90 in `.env.example`) | Days to keep raw signals, 0 for ever; see [database.md](database.md#retention) |
 | `GATEWAY_DB_PASSWORD` | -- | Database password of the gateway in `docker-compose.factory.yml` |
 | `GATEWAY_IMAGE` | released image | Use another build of the gateway |
 | `ROLLING_WINDOW_HOURS` | 8.0 | Default window used when seeding threshold rules |
