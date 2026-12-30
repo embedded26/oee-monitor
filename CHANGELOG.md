@@ -22,6 +22,9 @@ All notable changes are documented here. The format follows
 - A simulated line with injected faults, `./entry.sh demo` and `./entry.sh factory`, and an accuracy benchmark.
 - Each line has a `timezone`. Shift times, break times and `day` are local to it, including changes to and from daylight saving time. `PATCH /lines/{id}` sets it; lines without one stay on UTC.
 - `SIGNAL_RETENTION_DAYS` deletes old raw signals, hourly in the sync or with `python -m oee_monitor.purge`.
+- A release workflow that builds and signs everything for a tag and leaves a draft, which a person reads and publishes. It can be rehearsed.
+- CodeQL and a check of new dependencies on every pull request.
+- Issue forms, and release notes in `docs/releases/`.
 
 ### Changed
 - Containers of this project run without extra Linux rights, and their logs are limited to 50 MB each.
