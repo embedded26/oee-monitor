@@ -4,7 +4,7 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-30
 
 ### Added
 - CI follows the simulated production line through the telemetry gateway and expects the breakdown
@@ -22,7 +22,7 @@ All notable changes are documented here. The format follows
 - A simulated line with injected faults, `./entry.sh demo` and `./entry.sh factory`, and an accuracy benchmark.
 - Each line has a `timezone`. Shift times, break times and `day` are local to it, including changes to and from daylight saving time. `PATCH /lines/{id}` sets it; lines without one stay on UTC.
 - `SIGNAL_RETENTION_DAYS` deletes old raw signals, hourly in the sync or with `python -m oee_monitor.purge`.
-- A release workflow that builds and signs everything for a tag and leaves a draft, which a person reads and publishes. It can be rehearsed.
+- A release workflow that builds and signs everything for a version and leaves a draft, which a person reads and publishes. It can be rehearsed.
 - CodeQL and a check of new dependencies on every pull request.
 - Issue forms, and release notes in `docs/releases/`.
 

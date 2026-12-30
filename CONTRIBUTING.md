@@ -23,6 +23,6 @@ Thanks for your interest in oee-monitor.
 
 1. Set the version in `pyproject.toml` and `__init__.py`, and name the "Unreleased" section of `CHANGELOG.md` after the version, with the date.
 2. Write `docs/releases/vX.Y.Z.md`: what is new, how to upgrade, known limits.
-3. Start the `Release` workflow by hand on `main`. That is a rehearsal and publishes nothing.
-4. Tag `main` with `vX.Y.Z`. The workflow pushes the image, signs its build record and leaves a draft release.
-5. Read the draft and publish it.
+3. Start the `Release` workflow on `main` without a version. That is a rehearsal and publishes nothing.
+4. Start it again with the version. The workflow pushes the image, signs its build record and leaves a draft release.
+5. Read the draft and publish it. That creates the tag `vX.Y.Z`.
