@@ -127,7 +127,7 @@ def main() -> int:
                 raise
 
     print(f"\nSeed complete. Line id={line_id}. Try:")
-    print(f"  curl -H 'X-API-Key: {API_KEY}' '{API_URL}/lines/{line_id}/machines'")
+    print(f"  curl -H \"X-API-Key: $API_KEY\" '{API_URL}/lines/{line_id}/machines'")
     return 0
 
 
