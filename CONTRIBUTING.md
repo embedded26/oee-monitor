@@ -18,3 +18,11 @@ Thanks for your interest in oee-monitor.
 - Dependencies are declared as ranges in `requirements.in` and `requirements-dev.in`. The
   `.txt` files are generated with exact versions and hashes: run `./entry.sh lock` after
   editing an `.in` file, and `./entry.sh lock --upgrade` to move to newer releases.
+
+## Releases
+
+1. Set the version in `pyproject.toml` and `__init__.py`, and name the "Unreleased" section of `CHANGELOG.md` after the version, with the date.
+2. Write `docs/releases/vX.Y.Z.md`: what is new, how to upgrade, known limits.
+3. Start the `Release` workflow by hand on `main`. That is a rehearsal and publishes nothing.
+4. Tag `main` with `vX.Y.Z`. The workflow pushes the image, signs its build record and leaves a draft release.
+5. Read the draft and publish it.

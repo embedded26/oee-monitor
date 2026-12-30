@@ -15,3 +15,4 @@
 | [Security considerations](security.md) | Threat model and hardening checklist |
 | [Operations runbook](runbook.md) | Monitoring, troubleshooting, common incidents |
 | [Architecture decision records](adr/) | Key design decisions and their trade-offs |
+| [releases/](releases) | Release notes: what is new, how to upgrade, known limits |
