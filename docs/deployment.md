@@ -38,7 +38,7 @@ flowchart LR
 ## Images and releases
 
 - CI builds the image on every push and validates the compose file.
-- Tagging `vX.Y.Z` publishes `ghcr.io/<owner>/oee-monitor:X.Y.Z`.
+- The `Release` workflow, started with a version, publishes `ghcr.io/<owner>/oee-monitor:vX.Y.Z`.
 
 ## Backups
 
