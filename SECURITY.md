@@ -1,7 +1,7 @@
 # Security Policy
 
-Please report vulnerabilities privately through GitHub's
-"Report a vulnerability" (Security Advisories) feature instead of opening a public issue.
+Please [report a vulnerability privately](https://github.com/embedded26/oee-monitor/security/advisories/new) on GitHub
+instead of opening a public issue.
 Include steps to reproduce and the affected version. You will receive an acknowledgement
 within 5 working days.
 

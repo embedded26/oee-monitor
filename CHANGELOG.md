@@ -13,6 +13,10 @@ All notable changes are documented here. The format follows
 ### Fixed
 - `entry.sh` and the container start in a clone on Windows. Git changed the line endings of the scripts.
 
+### Security
+- The [OpenSSF Scorecard](https://scorecard.dev) rates the protection of this repository every week, and the README shows the result.
+- The base image is pinned by its digest, so a build always starts from the same image. Dependabot updates it.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added
