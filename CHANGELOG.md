@@ -4,6 +4,12 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `unconfirmed_run_time_s` in the OEE results: run time after the last report of a machine. A machine
+  that was silent for seven of eight hours showed an availability of 100 % and nothing else.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added

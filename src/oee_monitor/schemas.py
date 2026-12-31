@@ -259,6 +259,8 @@ class OeeResult(BaseModel):
     period_end: datetime
     planned_time_s: float
     run_time_s: float
+    # Part of run_time_s that rests on no report: the machine was silent until the period ended.
+    unconfirmed_run_time_s: float = 0.0
     down_time_s: float
     good_count: int
     reject_count: int
