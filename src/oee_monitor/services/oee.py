@@ -30,6 +30,10 @@ a weighted-average ideal cycle time (weighted by each product's total count)
 is used -- this keeps Performance correct when a machine runs more than one
 product in the period.
 
+A state lasts until the next one is reported, so a machine that falls silent while RUNNING
+keeps gaining Run Time. Its parts are missing, so OEE is right, but the loss shows up as
+Performance. ``unconfirmed_run_time_s`` is the Run Time after the last report of any kind.
+
 All durations are in seconds. When Planned Production Time is zero (e.g. no
 shift scheduled) or Run Time is zero, the corresponding ratios are returned as
 0.0 rather than raising, since "no planned time" / "never ran" are valid,
@@ -43,10 +47,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from oee_monitor.db.models import CountEvent, Machine, Product
+from oee_monitor.db.models import CountEvent, Machine, Product, StateEvent
 from oee_monitor.schemas import OeeResult
 from oee_monitor.services.calendar import Interval, planned_production_intervals
 from oee_monitor.services.state_intervals import StateInterval, machine_state_intervals
@@ -153,6 +157,17 @@ def _count_parts(
     )
 
 
+def _last_report(db: Session, machine: Machine, end: datetime) -> datetime | None:
+    """When the machine was last heard of, up to ``end``."""
+    times = [
+        db.scalar(select(func.max(model.ts)).where(model.machine_id == machine.id, model.ts <= end))
+        for model in (StateEvent, CountEvent)
+    ]
+    if machine.projected_until:  # its raw signals are known up to here
+        times.append(min(as_utc(machine.projected_until), end))
+    return max((as_utc(ts) for ts in times if ts), default=None)
+
+
 def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: datetime) -> OeeResult:
     planned = planned_production_intervals(db, machine.line, start, end)
     planned_time_s = sum(p.seconds for p in planned)
@@ -162,6 +177,8 @@ def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: dat
     productive = _running_within_planned(running, planned)
     run_time_s = sum(iv.seconds for iv in productive)
     down_time_s = max(0.0, planned_time_s - run_time_s)
+    last_report = _last_report(db, machine, end) if productive else None
+    unconfirmed_s = _seconds_within(productive, max(last_report or start, start), end)
 
     counts = _count_parts(db, machine, start, end, running, productive, planned)
     good, reject, ideal_cycle_time_s = counts.good, counts.reject, counts.ideal_cycle_time_s
@@ -180,6 +197,7 @@ def compute_machine_oee(db: Session, machine: Machine, start: datetime, end: dat
         period_end=end,
         planned_time_s=planned_time_s,
         run_time_s=run_time_s,
+        unconfirmed_run_time_s=unconfirmed_s,
         down_time_s=down_time_s,
         good_count=good,
         reject_count=reject,
@@ -246,6 +264,7 @@ def compute_line_oee(
         period_end=end,
         planned_time_s=planned_time_s,
         run_time_s=run_time_s,
+        unconfirmed_run_time_s=sum(r.unconfirmed_run_time_s for r in results),
         down_time_s=down_time_s,
         good_count=good,
         reject_count=reject,

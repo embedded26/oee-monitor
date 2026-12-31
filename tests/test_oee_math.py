@@ -260,3 +260,30 @@ def test_products_reported_together_share_one_window(db):
 
     assert result.total_count == 900
     assert result.performance == pytest.approx(0.5)
+
+
+def test_run_time_of_a_silent_machine_is_shown_as_unconfirmed(db):
+    """RUNNING from 08:00, 1800 parts reported at 09:00 and nothing after that until 16:00."""
+    line = _line(db)
+    machine = Machine(line_id=line.id, name="m1", ideal_cycle_time_s=2.0)
+    db.add(machine)
+    db.flush()
+    db.add(StateEvent(machine_id=machine.id, ts=START, state="RUNNING"))
+    db.add(CountEvent(machine_id=machine.id, ts=START + timedelta(hours=1), good_count=1800))
+    db.commit()
+    end = START + timedelta(hours=8)
+
+    result = compute_machine_oee(db, machine, START, end)
+    assert (result.run_time_s, result.unconfirmed_run_time_s) == (8 * 3600, 7 * 3600)
+    assert compute_line_oee(db, line.id, [machine], START, end).unconfirmed_run_time_s == 7 * 3600
+    # Silent for the whole period, so all of it is unconfirmed.
+    later = compute_machine_oee(db, machine, end, end + timedelta(hours=1))
+    assert later.unconfirmed_run_time_s == later.run_time_s == 3600
+
+    # Raw signals that still arrive confirm the state, even if no part is made.
+    machine.projected_until = START + timedelta(hours=3)
+    assert compute_machine_oee(db, machine, START, end).unconfirmed_run_time_s == 5 * 3600
+
+    db.add(StateEvent(machine_id=machine.id, ts=START + timedelta(hours=2), state="IDLE"))
+    db.commit()
+    assert compute_machine_oee(db, machine, START, end).unconfirmed_run_time_s == 0

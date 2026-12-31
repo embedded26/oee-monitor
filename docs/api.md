@@ -88,6 +88,7 @@ Response (`OeeResult`):
   "scope": "machine", "scope_id": 1,
   "period_start": "2026-11-02T00:00:00Z", "period_end": "2026-11-03T00:00:00Z",
   "planned_time_s": 81000.0, "run_time_s": 77112.0, "down_time_s": 3888.0,
+  "unconfirmed_run_time_s": 0.0,
   "good_count": 17951, "reject_count": 335, "total_count": 18286, "unplanned_count": 0,
   "ideal_cycle_time_s": 4.0,
   "availability": 0.952, "performance": 0.949, "quality": 0.982, "oee": 0.886
@@ -96,6 +97,11 @@ Response (`OeeResult`):
 
 The counts cover parts made in planned time. `unplanned_count` is the number of parts made
 outside it, such as in overtime; they do not affect the ratios.
+
+A state lasts until the next one is reported. If a machine falls silent while `RUNNING`, its run time
+goes on without parts: `oee` stays right, but the loss appears in `performance` and not in
+`availability`. `unconfirmed_run_time_s` is the run time after the last report of the machine. If it is
+longer than your reporting interval, check the connection before you act on the split.
 
 ## Downtime and reliability
 
