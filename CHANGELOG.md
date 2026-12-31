@@ -10,6 +10,9 @@ All notable changes are documented here. The format follows
 - `unconfirmed_run_time_s` in the OEE results: run time after the last report of a machine. A machine
   that was silent for seven of eight hours showed an availability of 100 % and nothing else.
 
+### Fixed
+- `entry.sh` and the container start in a clone on Windows. Git changed the line endings of the scripts.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added
