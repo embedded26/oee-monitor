@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/embedded26/oee-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/embedded26/oee-monitor/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/embedded26/oee-monitor/badge)](https://scorecard.dev/viewer/?uri=github.com/embedded26/oee-monitor)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A manufacturing-floor monitoring service that computes **Overall Equipment

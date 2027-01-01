@@ -10,7 +10,7 @@ Thanks for your interest in oee-monitor.
 5. Open a pull request using the template.
 
 ## Conventions
-- Python 3.11+, formatted and linted with `ruff`.
+- Python 3.12+, formatted and linted with `ruff`.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Database changes always ship with an Alembic migration.
