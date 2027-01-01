@@ -3,9 +3,6 @@ updates:
   - package-ecosystem: uv
     directory: "/"
     schedule: { interval: weekly }
-    # NumPy needs a different version on Python 3.11 than on 3.12 and later. Raising the minimum in
-    # requirements.in to the newest version would leave 3.11 without one, and the update fails.
-    versioning-strategy: increase-if-necessary
     groups:
       uv:
         patterns: ["*"]

@@ -10,13 +10,16 @@ All notable changes are documented here. The format follows
 - `unconfirmed_run_time_s` in the OEE results: run time after the last report of a machine. A machine
   that was silent for seven of eight hours showed an availability of 100 % and nothing else.
 
+### Changed
+- Python 3.12 is the minimum now. NumPy no longer supports 3.11, and that stopped the automatic updates. The
+  container image is not affected.
+
 ### Fixed
 - `entry.sh` and the container start in a clone on Windows. Git changed the line endings of the scripts.
 
 ### Security
 - The [OpenSSF Scorecard](https://scorecard.dev) rates the protection of this repository every week, and the README shows the result.
 - The base image is pinned by its digest, so a build always starts from the same image. Dependabot updates it.
-- Dependabot can update NumPy again. It failed because Python 3.11 needs an older NumPy than 3.12 and later.
 
 ## [3.0.0] - 2026-12-30
 

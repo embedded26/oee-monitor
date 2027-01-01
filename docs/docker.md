@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Docker Engine 24+ with the Compose plugin, Bash, Python 3.11+ (only for local
+Docker Engine 24+ with the Compose plugin, Bash, Python 3.12+ (only for local
 development outside Docker).
 
 ## Quick start
