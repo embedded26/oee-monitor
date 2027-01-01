@@ -16,6 +16,7 @@ All notable changes are documented here. The format follows
 ### Security
 - The [OpenSSF Scorecard](https://scorecard.dev) rates the protection of this repository every week, and the README shows the result.
 - The base image is pinned by its digest, so a build always starts from the same image. Dependabot updates it.
+- Dependabot can update NumPy again. It failed because Python 3.11 needs an older NumPy than 3.12 and later.
 
 ## [3.0.0] - 2026-12-30
 
